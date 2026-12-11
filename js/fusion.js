@@ -213,8 +213,15 @@ export class LeanEstimator {
     this.yawLP += (yaw - this.yawLP) * Math.min(1, dt / this.tauYaw);
 
     const accLean = this._accLean(a);
-    this.accLeanLP += (accLean - this.accLeanLP) * Math.min(1, dt / 0.1);
+    this.accLeanLP += (accLean - this.accLeanLP) * Math.min(1, dt / 0.15);
 
+    // The gravity tilt is only trustworthy when the phone is not being swung:
+    // a quick roll moves the phone sideways (it sits high above the roll axis),
+    // and that sideways push looks like a big tilt the other way. So after any
+    // fast rotation or jolt, wait until things have been calm for 0.4 s.
+    const jolt = v3.len(w) > 0.3 || Math.abs(v3.len(a) - G) > 0.6;
+    this.calmSince = jolt ? t : (this.calmSince ?? t);
+    const calm = t - this.calmSince > 0.4;
     const v = this.speedAt(t);
     let ref, tau;
     const kin = v == null ? 0 : Math.atan((v * -this.yawLP) / G);
@@ -224,12 +231,12 @@ export class LeanEstimator {
       // so this is usually "parked". If the accelerometer reads plain gravity
       // (no cornering or braking force), trust its tilt quickly; otherwise
       // (e.g. GPS lost mid-corner in a tunnel) hold the gyro with a slow pull.
-      const quiet = Math.abs(v3.len(a) - G) < 0.35;
+      const quiet = calm && Math.abs(v3.len(a) - G) < 0.35;
       ref = this.accLeanLP; tau = quiet ? 1.0 : 20;
     } else {
       const wgt = Math.min(1, Math.max(0, (v - 2) / 4)); // 0 below 2 m/s, 1 above 6 m/s
       ref = wgt * kin + (1 - wgt) * this.accLeanLP;
-      tau = wgt * this.tauSpeed + (1 - wgt) * this.tauStill;
+      tau = wgt * this.tauSpeed + (1 - wgt) * (calm ? this.tauStill : 20);
     }
     this.phi += (ref - this.phi) * Math.min(1, dt / tau);
 

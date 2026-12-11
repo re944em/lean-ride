@@ -19,7 +19,7 @@ export function stepDistance(prev, p) {
   const d = haversine(prev[LAT], prev[LON], p[LAT], p[LON]);
   const dt = Math.max(0.5, p[T] - prev[T]);
   if (d / dt > 90) return 0; // > 324 km/h: a glitch
-  if (p[SPD] != null && p[SPD] < 0.8 && d < 6) return 0; // standing still
+  if (p[SPD] != null && p[SPD] < 0.8 && d < Math.max(6, p[ACC])) return 0; // standing still: GPS wobble
   return d;
 }
 

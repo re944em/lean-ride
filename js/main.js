@@ -6,7 +6,7 @@ import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
 import { makeMap, whenReady, addRouteLayer, segFeature } from './map.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -75,8 +75,11 @@ hub.onGps = (p) => {
   // speed: use the phone's own Doppler speed, else derive from positions
   let speed = p.speed;
   if (speed == null && lastFix) {
+    // no Doppler speed from the phone: estimate from movement, but ignore
+    // position wobble smaller than the GPS accuracy (indoors it can be 30+ m)
     const d = haversineFix(lastFix, p);
-    const dt = p.t - lastFix.t; speed = dt > 0.3 ? d / dt : 0;
+    const dt = p.t - lastFix.t;
+    speed = dt > 0.3 && d > Math.max(5, p.accuracy) ? d / dt : 0;
   }
   if (p.heading != null && (speed ?? 0) > 2.5) live.heading = p.heading;
   else if (lastFix && (speed ?? 0) > 2.5 && haversineFix(lastFix, p) > 4) live.heading = bearing(lastFix, p);
@@ -248,6 +251,7 @@ async function stopRide() {
   clearInterval(r.saver);
   $('btn-start').hidden = false; $('btn-stop').hidden = true;
   awake.off();
+  resetStats();
   const ride = { ...stripRec(r) };
   if (ride.samples.length < 20) { toast('Ride too short, not saved'); db.clearLive(); return; }
   const sum = summarize(ride);
@@ -255,6 +259,11 @@ async function stopRide() {
   await db.clearLive();
   toast(`Saved: ${fmt.km(sum.distance)} km, max lean ${Math.round(sum.maxLeanL)}° L / ${Math.round(sum.maxLeanR)}° R`, 4000);
   renderRides();
+}
+
+function resetStats() {
+  $('s-avg').textContent = '0'; $('s-km').textContent = '0.00'; $('s-time').textContent = '0:00';
+  $('max-l').textContent = '0°'; $('max-r').textContent = '0°';
 }
 
 // hold-to-stop so a bump can't end the ride
