@@ -213,15 +213,19 @@ export class LeanEstimator {
     this.yawLP += (yaw - this.yawLP) * Math.min(1, dt / this.tauYaw);
 
     const accLean = this._accLean(a);
-    this.accLeanLP += (accLean - this.accLeanLP) * Math.min(1, dt / 0.3);
+    this.accLeanLP += (accLean - this.accLeanLP) * Math.min(1, dt / 0.1);
 
     const v = this.speedAt(t);
     let ref, tau;
     const kin = v == null ? 0 : Math.atan((v * -this.yawLP) / G);
     this.kinLP = kin;
     if (v == null) {
-      // No GPS: gyro only, with a very slow pull to the gravity tilt to stop drift.
-      ref = this.accLeanLP; tau = 20;
+      // No fresh GPS speed. iPhones often stop sending fixes while standing still,
+      // so this is usually "parked". If the accelerometer reads plain gravity
+      // (no cornering or braking force), trust its tilt quickly; otherwise
+      // (e.g. GPS lost mid-corner in a tunnel) hold the gyro with a slow pull.
+      const quiet = Math.abs(v3.len(a) - G) < 0.35;
+      ref = this.accLeanLP; tau = quiet ? 1.0 : 20;
     } else {
       const wgt = Math.min(1, Math.max(0, (v - 2) / 4)); // 0 below 2 m/s, 1 above 6 m/s
       ref = wgt * kin + (1 - wgt) * this.accLeanLP;

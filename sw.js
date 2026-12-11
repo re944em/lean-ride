@@ -1,13 +1,13 @@
 // Offline support: the app itself is cached on install; map tiles are cached as you see them.
-const VERSION = 'lean-v0.1.2';
+const VERSION = 'lean-v0.2.0';
 const APP = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/main.js', 'js/fusion.js', 'js/sensors.js', 'js/db.js', 'js/analysis.js', 'js/charts.js', 'js/rideview.js', 'js/share.js', 'js/sim.js',
-  'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
+  'js/main.js', 'js/fusion.js', 'js/sensors.js', 'js/db.js', 'js/analysis.js', 'js/charts.js', 'js/rideview.js', 'js/share.js', 'js/sim.js', 'js/map.js',
+  'vendor/maplibre/maplibre-gl.js', 'vendor/maplibre/maplibre-gl.css', 'vendor/maplibre/mapbox-gl-rtl-text.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 const TILES = 'lean-tiles';
-const MAX_TILES = 1500;
+const MAX_TILES = 3000;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP)).then(() => self.skipWaiting()));
@@ -18,15 +18,18 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (url.hostname === 'tile.openstreetmap.org') {
+  if (url.hostname === 'tiles.openfreemap.org') {
+    // tiles, fonts, sprites never change at a given URL: cache first.
+    // style and tile index JSON do change: network first, cache when offline.
+    const immutable = /\.(pbf|png|webp|jpg|mvt)$/.test(url.pathname);
     e.respondWith(caches.open(TILES).then(async (c) => {
       const hit = await c.match(e.request);
-      if (hit) return hit;
+      if (immutable && hit) return hit;
       try {
         const r = await fetch(e.request);
-        if (r.ok || r.type === 'opaque') { c.put(e.request, r.clone()); trim(c); }
+        if (r.ok) { c.put(e.request, r.clone()); if (immutable) trim(c); }
         return r;
-      } catch { return new Response('', { status: 504 }); }
+      } catch { return hit || new Response('', { status: 504 }); }
     }));
     return;
   }

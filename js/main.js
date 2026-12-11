@@ -4,8 +4,9 @@ import { db } from './db.js';
 import { summarize, stepDistance, leanColor, fmt } from './analysis.js';
 import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
+import { makeMap, whenReady, addRouteLayer, segFeature } from './map.js';
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -117,46 +118,41 @@ async function startSensors(fromTap) {
 }
 
 // ---------------- live map ----------------
-let lmap = null, tiles = null, rotAcc = 0, rotPrev = 0, trailLayer = null, trailPrev = null, mapZoom = 16;
-const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+let lmap = null, mapZoom = store.get('zoom', 16), trail = [], trailPrev = null, trailDirty = false;
 function initMap() {
-  const wrap = $('mapwrap'), el = $('livemap');
-  sizeMap();
-  lmap = L.map(el, { zoomControl: false, attributionControl: true, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, fadeAnimation: false, zoomSnap: 1 });
-  tiles = L.tileLayer(TILE_URL, { attribution: ATTR, maxZoom: 19, keepBuffer: 4 }).addTo(lmap);
-  trailLayer = L.layerGroup().addTo(lmap);
   const last = store.get('lastPos', [32.0853, 34.7818]);
-  lmap.setView(last, mapZoom);
-  new ResizeObserver(() => { sizeMap(); lmap.invalidateSize(false); if (lastFix) mapFollow(lastFix, true); }).observe(wrap);
-  $('z-in').onclick = () => { mapZoom = Math.min(18, mapZoom + 1); lmap.setZoom(mapZoom, { animate: false }); if (lastFix) mapFollow(lastFix, true); };
-  $('z-out').onclick = () => { mapZoom = Math.max(12, mapZoom - 1); lmap.setZoom(mapZoom, { animate: false }); if (lastFix) mapFollow(lastFix, true); };
-}
-function sizeMap() {
-  const wrap = $('mapwrap'), el = $('livemap');
-  const W = wrap.clientWidth, H = wrap.clientHeight, S = Math.ceil(Math.hypot(W, H)) + 40;
-  Object.assign(el.style, { width: S + 'px', height: S + 'px', left: (W - S) / 2 + 'px', top: (H - S) / 2 + 'px' });
+  lmap = makeMap('livemap', { center: [last[1], last[0]], zoom: mapZoom, pitch: opts.course ? 40 : 0, interactive: false });
+  whenReady(lmap, () => addRouteLayer(lmap, 'trail', 6));
+  new ResizeObserver(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }).observe($('mapwrap'));
+  const zoom = (d) => { mapZoom = Math.max(11, Math.min(19, mapZoom + d)); store.set('zoom', mapZoom); if (lastFix) mapFollow(lastFix, true); else lmap.zoomTo(mapZoom); };
+  $('z-in').onclick = () => zoom(1);
+  $('z-out').onclick = () => zoom(-1);
+  // push trail updates at most once a second
+  setInterval(() => {
+    if (!trailDirty || !lmap.getSource('trail')) return;
+    trailDirty = false;
+    lmap.getSource('trail').setData({ type: 'FeatureCollection', features: trail });
+  }, 1000);
 }
 let savePosT = 0;
 function mapFollow(p, instant = false) {
   if (!lmap) return;
   const H = $('mapwrap').clientHeight;
   const head = opts.course ? (live.heading ?? 0) : 0;
-  // keep rotation continuous (no spin from 359 -> 1)
-  let d = head - rotPrev; d = ((d + 540) % 360) - 180; rotAcc += d; rotPrev = head;
-  $('livemap').style.transform = `rotate(${-rotAcc}deg)`;
   $('rider').firstChild.style.transform = `rotate(${opts.course ? 0 : (live.heading ?? 0)}deg)`;
-  const off = H * 0.22, r = head * Math.PI / 180;
-  const z = lmap.getZoom();
-  const P = lmap.project([p.lat, p.lon], z);
-  const C = lmap.unproject(P.add(L.point(off * Math.sin(r), -off * Math.cos(r))), z);
-  lmap.setView(C, z, instant ? { animate: false } : { animate: true, pan: { duration: 0.9, easeLinearity: 1 } });
+  // padding pushes the rider into the lower part of the map so the road ahead shows
+  lmap.easeTo({
+    center: [p.lon, p.lat], bearing: head, zoom: mapZoom, pitch: opts.course ? 40 : 0,
+    padding: { top: Math.round(H * 0.44), bottom: 0, left: 0, right: 0 },
+    duration: instant ? 0 : 950, easing: (t) => t,
+  });
   if (performance.now() - savePosT > 30000) { savePosT = performance.now(); store.set('lastPos', [p.lat, p.lon]); }
 }
 function trailAdd(p, lean) {
-  if (trailPrev) L.polyline([[trailPrev.lat, trailPrev.lon], [p.lat, p.lon]], { color: leanColor(lean), weight: 5, opacity: 0.9, interactive: false }).addTo(trailLayer);
+  if (trailPrev) { trail.push(segFeature([trailPrev.lon, trailPrev.lat], [p.lon, p.lat], leanColor(lean))); trailDirty = true; }
   trailPrev = p;
 }
+function trailClear() { trail = []; trailPrev = null; trailDirty = true; }
 
 // ---------------- gauge ----------------
 const GX = 160, GY = 164, GR = 140, GMAX = 64;
@@ -234,7 +230,7 @@ async function startRide(isDemo = false) {
   }
   const t0 = live.lastT || performance.now() / 1000;
   rec = { id: 'r' + Date.now(), start: Date.now(), t0, lastS: 0, track: [], samples: [], dist: 0, moving: 0, maxL: 0, maxR: 0, demo: isDemo, gaps: [], calInfo: { fwdSource: activeCal?.fwdSource } };
-  trailLayer?.clearLayers(); trailPrev = null;
+  trailClear();
   $('btn-start').hidden = true; $('btn-stop').hidden = false;
   if (opts.awake) awake.on();
   db.persist();
@@ -284,7 +280,7 @@ function startDemo(fast) {
   showView('v-ride');
   sensorsStarted = false;
   demo = { phase: '', still: { acc: [], gyro: [] }, rock: [], fast };
-  est = null; activeCal = null; trailLayer?.clearLayers(); trailPrev = null; lastFix = null;
+  est = null; activeCal = null; trailClear(); lastFix = null;
   const start = store.get('lastPos', [32.0853, 34.7818]);
   toast('Demo: calibrating (bike upright, then rocked left and right)…', 5000);
   hub.startDemo({ start: { lat: start[0], lon: start[1] }, speedup: fast ? 4 : 1 }, (ph) => {
@@ -313,7 +309,7 @@ function showView(id) {
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === id));
   if (id === 'v-rides') renderRides();
   if (id === 'v-settings') { renderCal(); renderLive(); }
-  if (id === 'v-ride' && lmap) setTimeout(() => { lmap.invalidateSize(false); if (lastFix) mapFollow(lastFix, true); }, 50);
+  if (id === 'v-ride' && lmap) setTimeout(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }, 50);
 }
 document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showView(b.dataset.v)));
 

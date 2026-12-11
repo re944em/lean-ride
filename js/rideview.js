@@ -3,6 +3,7 @@ import { db } from './db.js';
 import { summarize, findCorners, leanColor, fmt, interpTrack, sampleAt, toGPX, toCSV, LAT, LON } from './analysis.js';
 import { leanTimeline, leanVsSpeed, gForce } from './charts.js';
 import { shareCard } from './share.js';
+import { makeMap, whenReady, addRouteLayer, segFeature } from './map.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -71,19 +72,28 @@ export async function openRide(id, { onChange, toast }) {
 
   // map
   if (map) { map.remove(); map = null; }
-  map = L.map('dmap', { zoomControl: false, attributionControl: true });
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
   const tr = ride.track.filter((p) => p[4] < 40);
-  for (let i = 1; i < tr.length; i++) {
-    L.polyline([[tr[i - 1][LAT], tr[i - 1][LON]], [tr[i][LAT], tr[i][LON]]], { color: leanColor(tr[i][5]), weight: 5, opacity: 0.95, interactive: false }).addTo(map);
+  map = makeMap('dmap', { center: tr.length ? [tr[0][LON], tr[0][LAT]] : [34.78, 32.08], zoom: 13, dragRotate: false, pitchWithRotate: false });
+  map.touchZoomRotate.disableRotation();
+  const m = map;
+  whenReady(m, () => {
+    addRouteLayer(m, 'route', 5);
+    const feats = [];
+    for (let i = 1; i < tr.length; i++) feats.push(segFeature([tr[i - 1][LON], tr[i - 1][LAT]], [tr[i][LON], tr[i][LAT]], leanColor(tr[i][5])));
+    m.getSource('route').setData({ type: 'FeatureCollection', features: feats });
+  });
+  if (tr.length > 1) {
+    const b = new maplibregl.LngLatBounds();
+    for (const p of tr) b.extend([p[LON], p[LAT]]);
+    map.fitBounds(b, { padding: 30, duration: 0 });
   }
-  if (tr.length > 1) map.fitBounds(L.latLngBounds(tr.map((p) => [p[LAT], p[LON]])), { padding: [20, 20] });
-  else map.setView([32.08, 34.78], 13);
   for (const c of corners) if (c.lat != null) {
-    L.marker([c.lat, c.lon], { icon: L.divIcon({ className: 'cnum', html: String(c.n) }) }).addTo(map).on('click', () => seek(c.tStart, true));
+    const el = document.createElement('div'); el.className = 'cnum'; el.textContent = String(c.n);
+    el.onclick = () => seek(c.tStart, true);
+    new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
   }
-  const dot = L.marker(tr.length ? [tr[0][LAT], tr[0][LON]] : [0, 0], { icon: L.divIcon({ className: 'dot' }), interactive: false, zIndexOffset: 1000 }).addTo(map);
-  cur.dot = dot;
+  const dotEl = document.createElement('div'); dotEl.className = 'dot';
+  cur.dot = new maplibregl.Marker({ element: dotEl }).setLngLat(tr.length ? [tr[0][LON], tr[0][LAT]] : [0, 0]).addTo(map);
 
   const draw = () => {
     leanTimeline($('ch-lean'), ride.samples, cur.t);
@@ -125,7 +135,7 @@ function seek(t, follow) {
   if (!cur) return;
   cur.t = t;
   const p = interpTrack(cur.ride.track, t), s = sampleAt(cur.ride.samples, t);
-  if (p) { cur.dot.setLatLng([p[LAT], p[LON]]); if (follow) map.panTo([p[LAT], p[LON]], { animate: true }); }
+  if (p) { cur.dot.setLngLat([p[LON], p[LAT]]); if (follow) map.panTo([p[LON], p[LAT]]); }
   if (s) {
     $('r-lean').textContent = `${Math.abs(Math.round(s[1]))}°${s[1] <= -1 ? 'L' : s[1] >= 1 ? 'R' : ''}`;
     $('r-lean').style.color = leanColor(s[1]);
@@ -148,8 +158,12 @@ function play() {
     if (t >= end) { seek(end, true); pause(); return; }
     seek(t, false);
     const p = interpTrack(cur.ride.track, t);
-    if (p && !map.getBounds().pad(-0.2).contains([p[LAT], p[LON]])) map.panTo([p[LAT], p[LON]]);
+    if (p && !insetContains(map, p[LON], p[LAT])) map.panTo([p[LON], p[LAT]]);
   }, 66);
+}
+function insetContains(m, lon, lat) {
+  const b = m.getBounds(), dx = (b.getEast() - b.getWest()) * 0.2, dy = (b.getNorth() - b.getSouth()) * 0.2;
+  return lon > b.getWest() + dx && lon < b.getEast() - dx && lat > b.getSouth() + dy && lat < b.getNorth() - dy;
 }
 function pause() { clearInterval(playing); playing = null; const b = $('r-play'); if (b) b.textContent = '▶'; }
 function close() { pause(); $('detail').hidden = true; if (map) { map.remove(); map = null; } cur = null; }
