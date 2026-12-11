@@ -1,5 +1,5 @@
 // Offline support: the app itself is cached on install; map tiles are cached as you see them.
-const VERSION = 'lean-v0.1.1';
+const VERSION = 'lean-v0.1.2';
 const APP = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/fusion.js', 'js/sensors.js', 'js/db.js', 'js/analysis.js', 'js/charts.js', 'js/rideview.js', 'js/share.js', 'js/sim.js',
@@ -33,7 +33,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin === location.origin) {
     // app files: network first (so updates arrive), cache when offline
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3500);
-    e.respondWith(fetch(e.request, { signal: ctl.signal }).then((r) => {
+    e.respondWith(fetch(e.request, { signal: ctl.signal, cache: 'no-cache' }).then((r) => {
       clearTimeout(tm);
       if (r.ok) { const cl = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, cl)); }
       return r;
