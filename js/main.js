@@ -6,7 +6,7 @@ import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
 import { makeMap, addRouteLayer, segFeature, styleUrl, setMapStyle } from './map.js';
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -326,12 +326,12 @@ $('btn-demo-fast').onclick = () => startDemo(true);
 function showView(id) {
   document.body.classList.toggle('on-ride', id === 'v-ride');
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === id));
-  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === id));
+  document.querySelectorAll('.tabs button[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === id));
   if (id === 'v-rides') renderRides();
   if (id === 'v-settings') { renderCal(); renderLive(); }
   if (id === 'v-ride' && lmap) setTimeout(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }, 50);
 }
-document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showView(b.dataset.v)));
+document.querySelectorAll('.tabs button[data-v]').forEach((b) => (b.onclick = () => showView(b.dataset.v)));
 
 // ---------------- rides list ----------------
 async function renderRides() {

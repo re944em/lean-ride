@@ -75,11 +75,11 @@ b, .num { font-variant-numeric: tabular-nums; }
 .rider { position: absolute; width: 32px; height: 32px; left: 50%; top: 72%; transform: translate(-50%, -50%); z-index: 5; pointer-events: none; filter: drop-shadow(0 1px 2px #0007); }
 .rider svg { width: 100%; height: 100%; transition: transform .9s linear; }
 .maplibregl-ctrl-attrib { font-size: 9px; }
-/* map controls, bottom right: record / stop on top, zoom below */
+/* zoom, bottom right of the map */
 .mapbtns { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 7; }
 .mapbtns .zb { width: 42px; min-height: 42px; padding: 0; font-size: 24px; line-height: 1; background: #ffffffeb; }
 .enable { position: absolute; left: 50%; bottom: 50%; translate: -50% 0; z-index: 7; min-height: 54px; padding: 0 30px; border-radius: 6px; font: italic 800 22px/1 var(--dash); letter-spacing: 1px; box-shadow: 0 4px 14px #0004; background: var(--ink); border: 0; color: #fff; }
-.recbtn { position: relative; width: 52px; height: 52px; min-height: 0; padding: 0; border-radius: 50%; border: 0; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px #0004; margin-bottom: 4px; }
+.recbtn { position: relative; width: 52px; height: 52px; min-height: 0; padding: 0; border-radius: 50%; border: 0; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px #0003; }
 .recbtn:active { transform: none; }
 .recbtn.start { background: #fff; border: 3px solid var(--ink); }
 .recbtn.start i { width: 26px; height: 26px; border-radius: 50%; background: var(--red); }
@@ -92,6 +92,16 @@ b, .num { font-variant-numeric: tabular-nums; }
 .recbtn.stop.holding .prog { stroke-dashoffset: 0; transition: stroke-dashoffset 1.2s linear; }
 .banner { position: absolute; top: 8px; left: 60px; right: 60px; z-index: 6; background: var(--warn); color: #000; border-radius: 6px; padding: 8px 10px; font-size: 15px; }
 .debug { position: absolute; left: 8px; top: 8px; z-index: 6; background: #000c; border-radius: 6px; padding: 6px 8px; font: 12px/1.35 ui-monospace, Menlo, monospace; white-space: pre; color: #fff; pointer-events: none; }
+
+/* record / stop lives in the menu, in the Ride button's place while on the ride screen */
+.recslot { display: flex; align-items: center; justify-content: center; }
+body:not(.on-ride) .recslot { display: none; }
+body.on-ride .tabs button[data-v="v-ride"] { display: none; }
+.tabs .recbtn { width: 36px; height: 36px; border-radius: 50%; }
+.tabs .recbtn.start { border-width: 2.5px; }
+.tabs .recbtn.start i { width: 18px; height: 18px; }
+.tabs .recbtn.stop i { width: 13px; height: 13px; }
+.tabs .recbtn.stop { box-shadow: 0 0 0 2px #fff; }
 
 /* ---------- lists, settings ---------- */
 .head { padding: 12px 16px 2px; }
@@ -208,6 +218,11 @@ p.cap { margin: 0 2px; font-size: 15px; color: var(--mute); }
   .tabs button { width: 48px; height: 52px; flex: none; flex-direction: column; gap: 2px; color: var(--mute); font-size: 11px; }
   .tabs button svg { width: 22px; height: 22px; }
   .tabs button.on { color: var(--ink); }
+  .tabs .recbtn { width: 50px; height: 50px; }
+  .tabs .recbtn.start { border-width: 3px; }
+  .tabs .recbtn.start i { width: 24px; height: 24px; }
+  .tabs .recbtn.stop i { width: 17px; height: 17px; }
+  .tabs .recbtn.stop { box-shadow: 0 2px 6px #0003; }
   #v-ride.on { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; padding: 0; background: var(--panel); }
   .dash { border-radius: 0; padding: 8px 12px calc(4px + var(--sb)) calc(var(--lw) + 2px); }
   #lean-num { font-size: clamp(80px, 30vh, 150px); }
