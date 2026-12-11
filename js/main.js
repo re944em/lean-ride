@@ -6,7 +6,7 @@ import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
 import { makeMap, addRouteLayer, segFeature, styleUrl } from './map.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -79,12 +79,12 @@ hub.onGps = (p) => {
     // position wobble smaller than the GPS accuracy (indoors it can be 30+ m)
     const d = haversineFix(lastFix, p);
     const dt = p.t - lastFix.t;
-    speed = dt > 0.3 && d > Math.max(5, p.accuracy) ? d / dt : 0;
+    speed = p.accuracy <= 20 && dt > 0.3 && d > Math.max(5, p.accuracy) ? d / dt : 0;
   }
   if (p.heading != null && (speed ?? 0) > 2.5) live.heading = p.heading;
   else if (lastFix && (speed ?? 0) > 2.5 && haversineFix(lastFix, p) > 4) live.heading = bearing(lastFix, p);
   live.speed = speed ?? 0;
-  if (est) est.setSpeed(live.speed, p.t);
+  if (est) est.setSpeed(live.speed, p.t, p.accuracy);
   if (rec) {
     const pt = [+(p.t - rec.t0).toFixed(2), +p.lat.toFixed(7), +p.lon.toFixed(7), +live.speed.toFixed(2), Math.round(p.accuracy), +live.disp.toFixed(1)];
     const prev = rec.track[rec.track.length - 1];
@@ -124,7 +124,7 @@ async function startSensors(fromTap) {
 let lmap = null, mapZoom = store.get('zoom', 16), trail = [], trailPrev = null, trailDirty = false;
 function initMap() {
   const last = store.get('lastPos', [32.0853, 34.7818]);
-  lmap = makeMap('livemap', { center: [last[1], last[0]], zoom: mapZoom, pitch: opts.course ? 40 : 0, interactive: false }, opts.mapstyle);
+  lmap = makeMap('livemap', { center: [last[1], last[0]], zoom: mapZoom, pitch: opts.course ? 40 : 0, interactive: false, attributionControl: false }, opts.mapstyle);
   // (re)add the ride trail whenever a map style finishes loading
   lmap.on('style.load', () => { if (!lmap.getSource('trail')) addRouteLayer(lmap, 'trail', 6); trailDirty = true; });
   new ResizeObserver(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }).observe($('mapwrap'));
@@ -216,8 +216,10 @@ function loop() {
   if (live.gps && gAge < 5) setChip('c-gps', `GPS ${Math.round(live.gps.accuracy)}m`, live.gps.accuracy < 15 ? 'ok' : 'warn');
   else if (sensorsStarted || demo) setChip('c-gps', 'GPS …', 'warn');
   const mAge = (performance.now() - hub.lastMotion) / 1000;
-  if (live.motionSeen && mAge < 1) setChip('c-sens', `IMU ${Math.round(hub.rate)}Hz`, 'ok');
-  else if (sensorsStarted) setChip('c-sens', 'No motion data', 'bad');
+  // only shown when something is wrong
+  const sensBad = !(live.motionSeen && mAge < 1) && sensorsStarted;
+  if (sensBad) setChip('c-sens', 'No motion data', 'bad');
+  $('c-sens').hidden = !sensBad;
   const c = demo ? activeCal : cal;
   if (!c) setChip('c-cal', 'Not calibrated', 'bad');
   else setChip('c-cal', c.fwdSource === 'guess' ? 'Learning mount' : 'Cal OK', c.fwdSource === 'guess' ? 'warn' : 'ok');
@@ -323,7 +325,6 @@ $('btn-demo-fast').onclick = () => startDemo(true);
 // ---------------- tabs ----------------
 function showView(id) {
   document.body.classList.toggle('on-ride', id === 'v-ride');
-  document.body.classList.remove('menu-open');
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === id));
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === id));
   if (id === 'v-rides') renderRides();
@@ -331,8 +332,6 @@ function showView(id) {
   if (id === 'v-ride' && lmap) setTimeout(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }, 50);
 }
 document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showView(b.dataset.v)));
-$('btn-menu').onclick = () => document.body.classList.toggle('menu-open');
-$('mapwrap').addEventListener('pointerdown', (e) => { if (e.target.closest('#btn-menu') == null) document.body.classList.remove('menu-open'); });
 
 // ---------------- rides list ----------------
 async function renderRides() {
@@ -342,7 +341,7 @@ async function renderRides() {
   const tot = real.reduce((a, s) => a + s.distance, 0);
   const best = real.reduce((a, s) => Math.max(a, s.maxLeanL, s.maxLeanR), 0);
   $('totals').textContent = real.length ? `${real.length} ride${real.length === 1 ? '' : 's'} · ${fmt.km(tot)} km · best lean ${Math.round(best)}°` : list.length ? 'Only demo rides so far' : '';
-  if (!list.length) { $('ride-list').innerHTML = '<div class="empty">No rides yet.<br>Tap <b>Start ride</b> on the Ride tab, or run a demo ride from Settings.</div>'; return; }
+  if (!list.length) { $('ride-list').innerHTML = '<div class="empty">No rides yet.<br>Tap the red record button on the Ride screen, or run a demo ride from Settings.</div>'; return; }
   $('ride-list').innerHTML = list.map((s) => `
     <button class="ride" data-id="${esc(s.id)}">
       <div class="th">${routeSVG(s.thumb, 104, 80, 3)}</div>
@@ -477,7 +476,7 @@ function step2(err = '') {
       else if (ph === 2 && ang > 4) ph = 3;
       else if (ph === 3 && ang < 1.5) ph = 4;
       const kt = $('kt'); if (!kt) return;
-      const side = ph >= 3 ? 1 : -1;
+      const side = ph >= 2 ? 1 : -1; // after coming back from the left lean, any tilt is the right lean
       kt.style.left = (50 + Math.max(-45, Math.min(45, side * ang * 4))) + '%';
       $('kl').className = ph >= 1 ? 'y' : ''; $('kr').className = ph >= 3 ? 'y' : '';
       if (ph === 4) setTimeout(finish, 300);

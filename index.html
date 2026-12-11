@@ -25,7 +25,7 @@
       <div class="dtop">
         <div class="chips">
           <span id="c-gps" class="chip">GPS</span>
-          <span id="c-sens" class="chip">Sensors</span>
+          <span id="c-sens" class="chip" hidden>Sensors</span>
           <span id="c-cal" class="chip">Not calibrated</span>
           <span id="c-rec" class="chip rec" hidden>REC</span>
           <span id="c-demo" class="chip demo" hidden>DEMO</span>
@@ -54,14 +54,14 @@
     <div class="mapwrap" id="mapwrap">
       <div id="livemap"></div>
       <div id="rider" class="rider"><svg viewBox="0 0 30 30"><path d="M15 2 L26 27 L15 21 L4 27 Z" fill="#d6001c" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg></div>
-      <button id="btn-menu" class="menubtn" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
       <div class="mapbtns"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
       <div id="bg-warn" class="banner" hidden>Recording pauses when the app is in the background. Keep Lean open on screen.</div>
       <div id="debug" class="debug" hidden></div>
-      <button id="btn-start" class="start">Start ride</button>
-      <button id="btn-stop" class="stop" hidden><span class="ring"></span>Hold to stop</button>
       <button id="btn-enable" class="enable" hidden>Tap to turn on sensors</button>
     </div>
+    <!-- record / stop: a small round icon, off the map's centre -->
+    <button id="btn-start" class="recbtn start" aria-label="Start ride"><i></i></button>
+    <button id="btn-stop" class="recbtn stop" aria-label="Hold to stop the ride" hidden><svg viewBox="0 0 60 60"><circle class="track" cx="30" cy="30" r="26"/><circle class="prog" cx="30" cy="30" r="26" pathLength="100"/></svg><i></i></button>
   </section>
 
   <!-- ============ RIDES ============ -->
@@ -108,6 +108,7 @@
         <button id="btn-wipe" class="danger">Delete all rides</button>
       </div>
       <p class="muted small center" id="ver"></p>
+      <p class="muted small center">Map data © OpenStreetMap contributors · tiles by OpenFreeMap · OpenMapTiles</p>
     </div>
   </section>
 </main>

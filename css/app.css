@@ -39,17 +39,16 @@ b, .num { font-variant-numeric: tabular-nums; }
 .tabs button.on svg { color: var(--red); }
 
 /* ---------- ride: the dash panel ---------- */
-.dash { position: relative; background: var(--panel); margin: calc(6px + var(--st)) 6px 0; border-radius: 10px; padding: 6px 10px; display: flex; flex-direction: column; }
+.dash { position: relative; background: var(--panel); margin: 6px 6px 0; border-radius: 10px; padding: 6px 10px; display: flex; flex-direction: column; }
 .dtop { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .chip { font: 700 13px/1 var(--dash); letter-spacing: .6px; text-transform: uppercase; padding: 4px 6px; border-radius: 3px; color: var(--ink); border: 1.5px solid var(--ink); }
 .chip.ok { border-color: transparent; color: var(--mute); padding: 4px 4px 4px 0; }
 .chip.warn { border-color: var(--warn); color: var(--warn); }
 .chip.bad { background: var(--red); border-color: var(--red); color: #fff; }
-.chip.rec { background: var(--ink); color: #fff; animation: blink 1.6s infinite; }
+.chip.rec { background: var(--ink); color: #fff; }
 .chip.rec::before { content: "● "; color: var(--red); }
 .chip.demo { border-style: dashed; }
-@keyframes blink { 50% { opacity: .55; } }
 .clock { font: 800 22px/1 var(--dash); letter-spacing: .5px; font-variant-numeric: tabular-nums; }
 
 .gauge { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -74,18 +73,24 @@ b, .num { font-variant-numeric: tabular-nums; }
 .rider { position: absolute; width: 32px; height: 32px; left: 50%; top: 72%; transform: translate(-50%, -50%); z-index: 5; pointer-events: none; filter: drop-shadow(0 1px 2px #0007); }
 .rider svg { width: 100%; height: 100%; transition: transform .9s linear; }
 .maplibregl-ctrl-attrib { font-size: 9px; }
-.mapbtns { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 6; }
-.mapbtns button, .menubtn { width: 44px; padding: 0; font-size: 24px; line-height: 1; background: #ffffffe6; }
-.menubtn { display: none; position: absolute; left: 8px; top: 8px; z-index: 6; align-items: center; justify-content: center; }
-.menubtn svg { width: 24px; height: 24px; }
-.start, .stop, .enable { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; z-index: 7; min-height: 54px; padding: 0 30px; border-radius: 6px; font: italic 800 22px/1 var(--dash); letter-spacing: 1px; box-shadow: 0 4px 14px #0004; }
-.start { background: var(--red); color: #fff; border: 0; }
-.enable { background: var(--ink); border: 0; color: #fff; bottom: 78px !important; }
-.stop { background: var(--ink); border: 0; color: #fff; overflow: hidden; isolation: isolate; }
-.stop .ring { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--red); z-index: -1; }
-.stop.holding .ring { width: 100%; transition: width 1.2s linear; }
+/* zoom: bottom right of the map */
+.mapbtns { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 6; }
+.mapbtns button { width: 40px; min-height: 40px; padding: 0; font-size: 24px; line-height: 1; background: #ffffffe6; }
+.enable { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; z-index: 7; min-height: 54px; padding: 0 30px; border-radius: 6px; font: italic 800 22px/1 var(--dash); letter-spacing: 1px; box-shadow: 0 4px 14px #0004; background: var(--ink); border: 0; color: #fff; }
+/* record / stop icon: bottom left of the map in portrait, in the right-hand strip in landscape */
+.recbtn { position: absolute; left: 16px; bottom: 16px; z-index: 7; width: 58px; height: 58px; min-height: 0; padding: 0; border-radius: 50%; border: 0; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px #0004; }
+.recbtn:active { transform: none; }
+.recbtn.start { background: #fff; border: 3px solid var(--ink); }
+.recbtn.start i { width: 30px; height: 30px; border-radius: 50%; background: var(--red); }
+.recbtn.stop { background: var(--ink); }
+.recbtn.stop i { width: 20px; height: 20px; border-radius: 3px; background: #fff; position: relative; }
+.recbtn.stop svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.recbtn.stop circle { fill: none; stroke-width: 5; }
+.recbtn.stop .track { stroke: #ffffff33; }
+.recbtn.stop .prog { stroke: var(--red); stroke-dasharray: 100; stroke-dashoffset: 100; }
+.recbtn.stop.holding .prog { stroke-dashoffset: 0; transition: stroke-dashoffset 1.2s linear; }
 .banner { position: absolute; top: 8px; left: 60px; right: 60px; z-index: 6; background: var(--warn); color: #000; border-radius: 6px; padding: 8px 10px; font-size: 15px; }
-.debug { position: absolute; left: 8px; bottom: 76px; z-index: 6; background: #000c; border-radius: 6px; padding: 6px 8px; font: 12px/1.35 ui-monospace, Menlo, monospace; white-space: pre; color: #fff; pointer-events: none; }
+.debug { position: absolute; left: 8px; top: 8px; z-index: 6; background: #000c; border-radius: 6px; padding: 6px 8px; font: 12px/1.35 ui-monospace, Menlo, monospace; white-space: pre; color: #fff; pointer-events: none; }
 
 /* ---------- lists, settings ---------- */
 .head { padding: 14px 16px 4px; }
@@ -176,25 +181,29 @@ p.cap { margin: 0 2px; font-size: 15px; color: var(--mute); }
 #toast.on { opacity: 1; transform: translateX(-50%); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
-/* ---------- landscape phone on the mount ---------- */
+/* ---------- landscape phone on the mount ----------
+   Whole screen in the panel colour. Left strip (the camera / Dynamic Island side
+   on the user's iPhone) holds Ride above the island and Settings below it.
+   Then the dash and the map as two equal halves, then a right strip with the
+   record button. Rides list is portrait only. */
 @media (orientation: landscape) and (max-height: 560px) {
-  #app { inset: 0; }
-  .view { padding-bottom: var(--sb); }
-  /* the menu is a slim rail on the other screens... */
-  body:not(.on-ride) #app { right: calc(56px + var(--sr)); }
-  .tabs { left: auto; right: 0; top: 0; bottom: 0; height: auto; width: calc(56px + var(--sr)); padding: var(--st) var(--sr) var(--sb) 0; grid-template-columns: 1fr; grid-template-rows: repeat(3, 1fr); }
-  /* ...and tucked behind the map's menu button on the ride screen */
-  body.on-ride .tabs { display: none; }
-  body.on-ride.menu-open .tabs { display: grid; box-shadow: -8px 0 24px #0006; }
-  body.on-ride .menubtn { display: flex; }
-  #v-ride.on { display: grid; grid-template-columns: minmax(0, 50%) minmax(0, 1fr); padding: 0; }
-  .dash { margin: 6px 0 6px calc(6px + var(--sl)); }
+  :root { --lw: max(var(--sl), 52px); --rw: max(var(--sr), 66px); }
+  html, body { background: var(--panel); }
+  #app { inset: 0 0 0 var(--lw); background: var(--panel); }
+  .view { padding: var(--st) var(--sr) var(--sb) 0; }
+  .tabs { left: 0; right: auto; top: 0; bottom: 0; height: auto; width: var(--lw); padding: 12vh 0; display: flex; flex-direction: column; justify-content: space-between; align-items: center; background: var(--panel); }
+  .tabs button[data-v="v-rides"] { display: none; }
+  .tabs button { width: 48px; height: 52px; flex: none; color: var(--mute); font-size: 11px; }
+  .tabs button.on { color: var(--ink); }
+  #v-ride.on { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 0 var(--rw) 0 0; background: var(--panel); }
+  .dash { margin: 0; border-radius: 0; padding: calc(6px + var(--st)) 10px calc(6px + var(--sb)) 4px; }
   #gauge { max-height: 100%; }
   #lean-num { font-size: clamp(80px, 31vh, 150px); }
   .lean .deg { font-size: clamp(30px, 9vh, 52px); }
-  /* map runs to the screen edge; its buttons keep clear of the edge inset */
-  .mapwrap { margin: 6px 0 6px 6px; border-radius: 10px 0 0 10px; }
-  .mapbtns { right: calc(8px + var(--sr)); }
-  .start, .stop, .enable { bottom: calc(10px + var(--sb)); }
+  .mapwrap { margin: calc(6px + var(--st)) 0 calc(6px + var(--sb)) 0; border-radius: 10px; }
+  /* upper part of the right strip: clear of the rounded corner and of the island if the phone is turned the other way */
+  .recbtn { left: auto; bottom: auto; right: calc((var(--rw) - 50px) / 2); top: 17%; width: 50px; height: 50px; }
+  .recbtn.start i { width: 24px; height: 24px; } .recbtn.stop i { width: 17px; height: 17px; }
+  .enable { bottom: calc(10px + var(--sb)); }
   #toast { bottom: calc(14px + var(--sb)); }
 }

@@ -12,6 +12,8 @@
 export const G = 9.80665;
 export const DEG = 180 / Math.PI;
 export const RAD = Math.PI / 180;
+const MAXLEAN = 75 * Math.PI / 180;
+const clamp = (x, m) => Math.max(-m, Math.min(m, x));
 
 export const v3 = {
   add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
@@ -133,7 +135,7 @@ export function calibrateRock(cal, samples) {
   const gyroSign = gInt < 0 ? 1 : -1;
   // Units: spec says deg/s; some browsers have reported rad/s.
   const ratio = accAngle / Math.max(1e-6, Math.abs(gInt));
-  const gyroScale = ratio > 20 ? 1 : RAD;
+  const gyroScale = ratio > 35 && ratio < 85 ? 1 : RAD; // only if clearly rad/s (57x)
   const gyroAngle = Math.abs(gInt) * (gyroScale === 1 ? DEG : 1);
   return {
     ...cal, fwd, fwdSource: 'rock', gyroSign, gyroScale,
@@ -155,7 +157,7 @@ export function calibrateRock(cal, samples) {
 export class LeanEstimator {
   constructor(cal, opts = {}) {
     this.tauSpeed = opts.tauSpeed ?? 2.0; // s, pull toward kinematic ref at speed
-    this.tauStill = opts.tauStill ?? 0.4; // s, pull toward gravity at standstill
+    this.tauStill = opts.tauStill ?? 0.3; // s, pull toward gravity at standstill
     this.tauYaw = opts.tauYaw ?? 0.06;
     this.setCal(cal);
     this.phi = 0;
@@ -176,8 +178,12 @@ export class LeanEstimator {
   }
 
   // GPS speed in m/s, t in seconds
-  setSpeed(v, t) {
+  setSpeed(v, t, accuracy = 0) {
     if (v == null || !(v >= 0)) return;
+    // A poor fix (indoors, under a roof) can report a made-up speed. Multiplied
+    // by the phone's turning rate that would invent a big lean, so treat a
+    // poor fix as "no speed" instead.
+    if (accuracy > 25 || v > 90) return;
     if (t - this.vT > 0.3) {
       const dt = t - this.vT;
       if (dt < 4) this.dvdt = this.dvdt * 0.5 + 0.5 * ((v - this.v) / dt);
@@ -197,7 +203,7 @@ export class LeanEstimator {
     const c = this.cal;
     if (this.lastT == null) { this.lastT = t; this.phi = this._accLean(v3.mul(acc, c.s)); this.accLeanLP = this.phi; }
     let dt = t - this.lastT; this.lastT = t;
-    if (!(dt > 0) || dt > 0.25) dt = 0.016;
+    if (!(dt > 0) || dt > 0.25) dt = 0; // bad or repeated timestamp: don't integrate a guess
 
     const w = v3.mul(v3.sub(gyro, c.gyroBias), c.gyroSign * c.gyroScale); // rad/s, device
     const a = v3.mul(acc, c.s); // specific force, W3C sign
@@ -224,7 +230,7 @@ export class LeanEstimator {
     const calm = t - this.calmSince > 0.4;
     const v = this.speedAt(t);
     let ref, tau;
-    const kin = v == null ? 0 : Math.atan((v * -this.yawLP) / G);
+    const kin = v == null ? 0 : clamp(Math.atan((v * -this.yawLP) / G), MAXLEAN);
     this.kinLP = kin;
     if (v == null) {
       // No fresh GPS speed. iPhones often stop sending fixes while standing still,
@@ -232,18 +238,22 @@ export class LeanEstimator {
       // (no cornering or braking force), trust its tilt quickly; otherwise
       // (e.g. GPS lost mid-corner in a tunnel) hold the gyro with a slow pull.
       const quiet = calm && Math.abs(v3.len(a) - G) < 0.35;
-      ref = this.accLeanLP; tau = quiet ? 1.0 : 20;
+      ref = this.accLeanLP; tau = quiet ? 0.35 : 20;
     } else {
       const wgt = Math.min(1, Math.max(0, (v - 2) / 4)); // 0 below 2 m/s, 1 above 6 m/s
       ref = wgt * kin + (1 - wgt) * this.accLeanLP;
       tau = wgt * this.tauSpeed + (1 - wgt) * (calm ? this.tauStill : 20);
     }
-    this.phi += (ref - this.phi) * Math.min(1, dt / tau);
+    this.phi += (clamp(ref, MAXLEAN) - this.phi) * Math.min(1, dt / tau);
+    this.phi = clamp(this.phi, MAXLEAN); // no motorcycle leans past this; stops runaway numbers
 
     // 3. gyro bias tracking while truly still
-    const still = (v != null && v < 0.3) && Math.abs(v3.len(a) - G) < 0.4 && v3.len(w) < 0.05;
-    if (still) {
-      const k = Math.min(1, dt / 5);
+    // Only when the phone has been completely still for 2 s, so a slow tilt is
+    // never mistaken for sensor drift.
+    const still = (v == null || v < 0.3) && Math.abs(v3.len(a) - G) < 0.3 && v3.len(w) < 0.02;
+    this.stillSince = still ? (this.stillSince ?? t) : null;
+    if (still && t - this.stillSince > 2) {
+      const k = Math.min(1, dt / 20);
       c.gyroBias = v3.add(c.gyroBias, v3.mul(v3.sub(gyro, c.gyroBias), k));
     }
 
