@@ -46,7 +46,9 @@ export function* simulate({
   noise = true, vib = true, seed = 7, route = DEMO_ROUTE, laps = 1,
   start = { lat: 32.0853, lon: 34.7818 }, stillSec = 3, rockSec = 4, rock = true,
   gyroBias = [0.4, -0.3, 0.25], // deg/s
+  path = null, // optional real road: [[lat, lon], ...]; overrides route and start
 } = {}) {
+  if (path) { yield* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, stillSec, rockSec, rock, gyroBias }); return; }
   const r = rng(seed);
   const dt = 1 / hz;
   let t = 0, x = 0, y = 0, psi = Math.PI / 2, v = 0, phi = 0, phiPrev = 0;
@@ -154,6 +156,90 @@ export function* simulate({
     const s = sensors(0, 0, 0, 0);
     const out = { t, ...s, phase: 'stop', truth: { lean: 0, v: 0 } };
     if (t >= nextGps) { out.gps = { ...toLatLon(), speed: 0, heading: null, accuracy: 5 }; nextGps += 1; }
+    yield out;
+  }
+}
+
+// Turn a road polyline into a smooth drivable track: position, heading and
+// curvature every metre, plus a speed profile a rider would use (slower in
+// tight bends, braking before them, gentle acceleration out).
+export function buildTrack(path, { vmax = 22, aLat = 4.6, aAcc = 2.2, aBrake = 3.5 } = {}) {
+  const lat0 = path[0][0], lon0 = path[0][1], R = 6371000, c0 = Math.cos(lat0 * RAD);
+  const P = path.map(([la, lo]) => [(lo - lon0) * RAD * R * c0, (la - lat0) * RAD * R]);
+  // resample every 1 m
+  const pts = [P[0]]; let carry = 0;
+  for (let i = 1; i < P.length; i++) {
+    const [x0, y0] = P[i - 1], [x1, y1] = P[i]; const L = Math.hypot(x1 - x0, y1 - y0);
+    for (let d = 1 - carry; d <= L; d += 1) pts.push([x0 + (x1 - x0) * d / L, y0 + (y1 - y0) * d / L]);
+    carry = (carry + L) % 1;
+  }
+  const smooth = (arr, w) => arr.map((_, i) => { let sx = 0, sy = 0, n = 0; for (let j = Math.max(0, i - w); j <= Math.min(arr.length - 1, i + w); j++) { sx += arr[j][0]; sy += arr[j][1]; n++; } return [sx / n, sy / n]; });
+  let sm = smooth(smooth(pts, 6), 6);
+  const n = sm.length;
+  const psi = new Array(n);
+  for (let i = 0; i < n; i++) { const a = sm[Math.max(0, i - 1)], b = sm[Math.min(n - 1, i + 1)]; psi[i] = Math.atan2(b[1] - a[1], b[0] - a[0]); }
+  for (let i = 1; i < n; i++) { while (psi[i] - psi[i - 1] > Math.PI) psi[i] -= 2 * Math.PI; while (psi[i] - psi[i - 1] < -Math.PI) psi[i] += 2 * Math.PI; }
+  const kap = psi.map((_, i) => { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3); return (psi[b] - psi[a]) / Math.max(1, b - a); });
+  const kS = kap.map((_, i) => { let s = 0, m = 0; for (let j = Math.max(0, i - 5); j <= Math.min(n - 1, i + 5); j++) { s += kap[j]; m++; } return s / m; });
+  const v = kS.map((k) => Math.min(vmax, Math.sqrt(aLat / Math.max(1e-4, Math.abs(k)))));
+  v[0] = 0; v[n - 1] = 0;
+  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * aAcc));
+  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * aBrake));
+  return { lat0, lon0, c0, x: sm.map((p) => p[0]), y: sm.map((p) => p[1]), psi, kappa: kS, v, length: n - 1 };
+}
+
+function* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, stillSec, rockSec, rock, gyroBias }) {
+  const tr = buildTrack(path);
+  const at = (arr, s) => { const i = Math.max(0, Math.min(tr.length - 1, Math.floor(s))), f = Math.max(0, Math.min(1, s - i)); return arr[i] + (arr[Math.min(tr.length, i + 1)] - arr[i]) * f; };
+  const R = 6371000;
+  const ll = (s) => ({ lat: tr.lat0 + at(tr.y, s) / R / RAD, lon: tr.lon0 + at(tr.x, s) / (R * tr.c0) / RAD });
+  // reuse the generic generator for the still and rock phases at the road start
+  const head = simulate({ hz, mount, accSign, gyroUnits, noise, vib, seed, route: [], start: ll(0), stillSec, rockSec, rock, gyroBias });
+  let t = 0;
+  for (const s of head) { if (s.phase === 'stop') break; t = s.t; yield s; }
+  // ride along the road, reusing the same sensor model
+  const r = rng(seed + 1), dt = 1 / hz, gScale = gyroUnits === 'deg' ? 180 / Math.PI : 1;
+  let s = 0, v = 0, phiPrev = 0, psiDotPrev = 0, nextGps = Math.ceil(t), t0 = t + dt;
+  t = t0;
+  const sensors = (phiNow, phiDot, psiDot, aFwd) => {
+    const sp = Math.sin(phiNow), cp = Math.cos(phiNow);
+    const fb = [aFwd, v * psiDot * cp + G * sp, -v * psiDot * sp + G * cp];
+    const wb = [phiDot, psiDot * sp, psiDot * cp];
+    let acc = v3.mul(mv(mount, fb), accSign);
+    let gyro = v3.add(v3.mul(mv(mount, wb), gScale), gyroBias.map((b) => b * (gScale === 1 ? RAD : 1)));
+    if (noise) { acc = acc.map((a) => a + gauss(r) * 0.08); gyro = gyro.map((g) => g + gauss(r) * 0.4 * (gScale === 1 ? RAD : 1)); }
+    if (vib && v > 0.5) {
+      const f1 = 2 * Math.PI * 11.3 * t, f2 = 2 * Math.PI * 23.7 * t;
+      acc = acc.map((a, i) => a + 2.2 * Math.sin(f1 + i) + 1.0 * Math.sin(f2 + 2 * i));
+      gyro = gyro.map((g, i) => g + (3 * Math.sin(f1 + 3 * i) + 1.5 * Math.sin(f2 + i)) * (gScale === 1 ? RAD : 1));
+    }
+    return { acc, gyro };
+  };
+  while (s < tr.length - 0.5 && t - t0 < 1800) {
+    const vt = Math.max(1.2, at(tr.v, s + v * 0.3)); // profile speed slightly ahead
+    const aF = Math.max(-5, Math.min(3, (vt - v) * 1.2));
+    v = Math.max(0.5, v + aF * dt);
+    if (s > tr.length - 15) v = Math.max(0.5, Math.min(v, Math.sqrt(2 * 3 * Math.max(0, tr.length - s))));
+    const psiDot = v * at(tr.kappa, s);
+    const psiDotS = psiDotPrev + (psiDot - psiDotPrev) * Math.min(1, dt / 0.15); psiDotPrev = psiDotS;
+    const phi = Math.atan(-v * psiDotS / G); const phiDot = (phi - phiPrev) / dt; phiPrev = phi;
+    s += v * dt;
+    const sn = sensors(phi, phiDot, psiDotS, aF);
+    const out = { t, ...sn, phase: 'ride', truth: { lean: phi / RAD, v, dist: s } };
+    if (t >= nextGps) {
+      const p = ll(s), pn = noise ? 1.2 : 0, psi = at(tr.psi, s);
+      out.gps = { lat: p.lat + (gauss(r) * pn) / 111320, lon: p.lon + (gauss(r) * pn) / (111320 * tr.c0), speed: Math.max(0, v + (noise ? gauss(r) * 0.25 : 0)), heading: ((90 - psi / RAD) % 360 + 360) % 360, accuracy: 5 };
+      nextGps += 1;
+    }
+    yield out;
+    t += dt;
+  }
+  v = 0;
+  const end = ll(tr.length), t1 = t;
+  for (; t < t1 + 3; t += dt) {
+    const sn = sensors(0, 0, 0, 0);
+    const out = { t, ...sn, phase: 'stop', truth: { lean: 0, v: 0 } };
+    if (t >= nextGps) { out.gps = { ...end, speed: 0, heading: null, accuracy: 5 }; nextGps += 1; }
     yield out;
   }
 }

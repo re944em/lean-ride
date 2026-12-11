@@ -4,9 +4,10 @@ import { db } from './db.js';
 import { summarize, stepDistance, leanColor, fmt } from './analysis.js';
 import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
+import { ROAD_395 } from './road395.js';
 import { makeMap, addRouteLayer, segFeature, styleUrl, setMapStyle } from './map.js';
 
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -150,7 +151,7 @@ function mapFollow(p, instant = false) {
     padding: { top: Math.round(H * 0.44), bottom: 0, left: 0, right: 0 },
     duration: instant ? 0 : 950, easing: (t) => t,
   });
-  if (performance.now() - savePosT > 30000) { savePosT = performance.now(); store.set('lastPos', [p.lat, p.lon]); }
+  if (!demo && performance.now() - savePosT > 30000) { savePosT = performance.now(); store.set('lastPos', [p.lat, p.lon]); }
 }
 function trailAdd(p, lean) {
   if (trailPrev) { trail.push(segFeature([trailPrev.lon, trailPrev.lat], [p.lon, p.lat], leanColor(lean))); trailDirty = true; }
@@ -293,16 +294,26 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---------------- demo ----------------
-function stopDemoIfAny() { if (demo) { hub.stopDemo(); demo = null; est = null; if (cal) makeEstimator(cal); if (sensorsStarted) { sensorsStarted = false; startSensors(false); } } }
+function stopDemoIfAny() {
+  if (!demo) return;
+  hub.stopDemo(); demo = null; est = null;
+  // clear everything the demo left on screen and go back to the real position
+  Object.assign(live, { lean: 0, disp: 0, gps: null, gpsT: 0, speed: 0, heading: null });
+  lastFix = null; trailClear(); resetStats();
+  $('rider').firstChild.style.transform = '';
+  const p = store.get('lastPos', null);
+  if (lmap && p) lmap.jumpTo({ center: [p[1], p[0]], bearing: 0 });
+  if (cal) makeEstimator(cal);
+  if (sensorsStarted) { sensorsStarted = false; startSensors(false); }
+}
 function startDemo(fast) {
   if (rec) { toast('Stop the current ride first'); return; }
   showView('v-ride');
   sensorsStarted = false;
   demo = { phase: '', still: { acc: [], gyro: [] }, rock: [], fast };
   est = null; activeCal = null; trailClear(); lastFix = null;
-  const start = store.get('lastPos', [32.0853, 34.7818]);
-  toast('Demo: calibrating (bike upright, then rocked left and right)…', 5000);
-  hub.startDemo({ start: { lat: start[0], lon: start[1] }, speedup: fast ? 4 : 1 }, (ph) => {
+  toast('Demo on road 395 by Ramat Raziel: calibrating first…', 5000);
+  hub.startDemo({ path: ROAD_395, speedup: fast ? 4 : 1 }, (ph) => {
     demo.phase = ph;
     if (ph === 'ride') {
       let c = calibrateUpright(demo.still.acc, demo.still.gyro);
