@@ -42,7 +42,7 @@ export async function openRide(id, { onChange, toast }) {
     </div>
 
     <h3 class="sec">Lean through the ride</h3>
-    <p class="cap">Colored bars are lean (right up, left down). White line is speed. Tap to jump.</p>
+    <p class="cap">Colored bars are lean (right up, left down). The black line is speed. Tap to jump.</p>
     <canvas id="ch-lean" class="ch tall"></canvas>
 
     <h3 class="sec">Lean vs speed</h3>
@@ -73,7 +73,8 @@ export async function openRide(id, { onChange, toast }) {
   // map
   if (map) { map.remove(); map = null; }
   const tr = ride.track.filter((p) => p[4] < 40);
-  map = makeMap('dmap', { center: tr.length ? [tr[0][LON], tr[0][LAT]] : [34.78, 32.08], zoom: 13, dragRotate: false, pitchWithRotate: false });
+  let ms = 'positron'; try { ms = JSON.parse(localStorage.getItem('lean.opts') || '{}').mapstyle || ms; } catch {}
+  map = makeMap('dmap', { center: tr.length ? [tr[0][LON], tr[0][LAT]] : [34.78, 32.08], zoom: 13, dragRotate: false, pitchWithRotate: false }, ms);
   map.touchZoomRotate.disableRotation();
   const m = map;
   whenReady(m, () => {

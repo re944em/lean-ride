@@ -1,22 +1,22 @@
 // Map helpers on MapLibre GL + OpenFreeMap vector tiles (free, no API key).
 // Vector tiles stay sharp at any zoom, the map rotates and tilts natively,
 // and Hebrew/Arabic street names render correctly via the RTL plugin.
-const STYLES = ['https://tiles.openfreemap.org/styles/dark', 'https://tiles.openfreemap.org/styles/liberty'];
+export const styleUrl = (name) => `https://tiles.openfreemap.org/styles/${name || 'positron'}`;
 let rtlSet = false;
 
-export function makeMap(container, opts = {}) {
+export function makeMap(container, opts = {}, style = 'positron') {
   if (!rtlSet) {
     rtlSet = true;
     try { maplibregl.setRTLTextPlugin(new URL('vendor/maplibre/mapbox-gl-rtl-text.js', location.href).href, true); } catch {}
   }
   const map = new maplibregl.Map({
-    container, style: STYLES[0], attributionControl: { compact: true },
+    container, style: styleUrl(style), attributionControl: { compact: true },
     fadeDuration: 0, maxPitch: 60, ...opts,
   });
-  // If the dark style ever fails to load, fall back to the standard one.
+  // If the chosen style ever fails to load, fall back to the standard one.
   let fell = false;
   map.on('error', (e) => {
-    if (!fell && !map.isStyleLoaded() && /style/i.test(String(e?.error?.message || ''))) { fell = true; map.setStyle(STYLES[1]); }
+    if (!fell && !map.isStyleLoaded() && /style/i.test(String(e?.error?.message || ''))) { fell = true; map.setStyle(styleUrl('liberty')); }
   });
   return map;
 }

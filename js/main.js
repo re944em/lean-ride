@@ -4,9 +4,9 @@ import { db } from './db.js';
 import { summarize, stepDistance, leanColor, fmt } from './analysis.js';
 import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
-import { makeMap, whenReady, addRouteLayer, segFeature } from './map.js';
+import { makeMap, addRouteLayer, segFeature, styleUrl } from './map.js';
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -15,7 +15,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('lean.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('lean.' + k, JSON.stringify(v)); } catch {} },
 };
-const opts = Object.assign({ course: true, debug: false, awake: true, swap: false }, store.get('opts', {}));
+const opts = Object.assign({ course: true, debug: false, awake: true, swap: false, mapstyle: 'positron' }, store.get('opts', {}));
 let cal = store.get('cal', null); // real calibration (never overwritten by the demo)
 
 export function toast(msg, ms = 2600) {
@@ -124,8 +124,9 @@ async function startSensors(fromTap) {
 let lmap = null, mapZoom = store.get('zoom', 16), trail = [], trailPrev = null, trailDirty = false;
 function initMap() {
   const last = store.get('lastPos', [32.0853, 34.7818]);
-  lmap = makeMap('livemap', { center: [last[1], last[0]], zoom: mapZoom, pitch: opts.course ? 40 : 0, interactive: false });
-  whenReady(lmap, () => addRouteLayer(lmap, 'trail', 6));
+  lmap = makeMap('livemap', { center: [last[1], last[0]], zoom: mapZoom, pitch: opts.course ? 40 : 0, interactive: false }, opts.mapstyle);
+  // (re)add the ride trail whenever a map style finishes loading
+  lmap.on('style.load', () => { if (!lmap.getSource('trail')) addRouteLayer(lmap, 'trail', 6); trailDirty = true; });
   new ResizeObserver(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }).observe($('mapwrap'));
   const zoom = (d) => { mapZoom = Math.max(11, Math.min(19, mapZoom + d)); store.set('zoom', mapZoom); if (lastFix) mapFollow(lastFix, true); else lmap.zoomTo(mapZoom); };
   $('z-in').onclick = () => zoom(1);
@@ -157,31 +158,35 @@ function trailAdd(p, lean) {
 }
 function trailClear() { trail = []; trailPrev = null; trailDirty = true; }
 
-// ---------------- gauge ----------------
-const GX = 160, GY = 164, GR = 140, GMAX = 64;
+// ---------------- gauge (tachometer style) ----------------
+const GX = 160, GY = 172, GR = 150, GMAX = 64, RED = 45;
 const gp = (a, r = GR) => [GX + r * Math.sin(a * Math.PI / 180), GY - r * Math.cos(a * Math.PI / 180)];
 function arc(a0, a1, r = GR) {
   const [x0, y0] = gp(a0, r), [x1, y1] = gp(a1, r);
   return `M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 0 ${a1 > a0 ? 1 : 0} ${x1.toFixed(1)},${y1.toFixed(1)}`;
 }
 function initGauge() {
-  $('g-track').setAttribute('d', arc(-GMAX, GMAX));
-  let t = '';
-  for (let a = -60; a <= 60; a += 10) {
-    const [x0, y0] = gp(a, GR + 10), [x1, y1] = gp(a, GR + (a % 30 ? 15 : 20));
-    t += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${a % 30 ? '#39424d' : '#7d8894'}" stroke-width="${a % 30 ? 2 : 3}"/>`;
-    if (a && a % 30 === 0) { const [tx, ty] = gp(a, GR + 30); t += `<text x="${tx}" y="${ty + 4}" fill="#7d8894" font-size="12" font-weight="700" text-anchor="middle">${Math.abs(a)}</text>`; }
+  let t = `<path d="${arc(-GMAX, GMAX)}" fill="none" stroke="#0b0b0b" stroke-width="2"/>`;
+  for (const sgn of [-1, 1]) t += `<path d="${arc(sgn * RED, sgn * GMAX, GR - 5)}" fill="none" stroke="#d6001c" stroke-width="7"/>`;
+  for (let a = -60; a <= 60; a += 2) {
+    const major = a % 10 === 0, red = Math.abs(a) >= RED;
+    const [x0, y0] = gp(a, GR - 1), [x1, y1] = gp(a, GR - (major ? 16 : 8));
+    t += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="${red ? '#d6001c' : '#0b0b0b'}" stroke-width="${major ? 3 : 1.4}"/>`;
+    if (major) { const [tx, ty] = gp(a, GR - 30); t += `<text x="${tx.toFixed(1)}" y="${(ty + 6).toFixed(1)}" text-anchor="middle"${red ? ' style="fill:#d6001c"' : ''}>${Math.abs(a)}</text>`; }
   }
   $('g-ticks').innerHTML = t;
+  $('g-maxL').setAttribute('fill', '#d6001c'); $('g-maxR').setAttribute('fill', '#d6001c');
 }
 function drawGauge(lean, maxL, maxR) {
   const a = Math.max(-GMAX, Math.min(GMAX, lean));
   const f = $('g-fill');
-  if (Math.abs(a) < 0.5) f.setAttribute('d', ''); else f.setAttribute('d', arc(0, a));
-  f.setAttribute('stroke', leanColor(lean));
-  const pl = gp(-Math.min(GMAX, maxL), GR - 12), pr = gp(Math.min(GMAX, maxR), GR - 12);
-  $('g-maxL').setAttribute('transform', `translate(${pl[0]},${pl[1]}) rotate(${-Math.min(GMAX, maxL) + 180})`);
-  $('g-maxR').setAttribute('transform', `translate(${pr[0]},${pr[1]}) rotate(${Math.min(GMAX, maxR) + 180})`);
+  f.setAttribute('d', Math.abs(a) < 0.5 ? '' : arc(0, a, GR - 48));
+  f.setAttribute('stroke', Math.abs(a) >= RED ? '#d6001c' : '#0b0b0b');
+  const ml = Math.min(GMAX, maxL), mr = Math.min(GMAX, maxR);
+  const pl = gp(-ml, GR + 12), pr = gp(mr, GR + 12);
+  $('g-maxL').setAttribute('transform', `translate(${pl[0]},${pl[1]}) rotate(${-ml + 180})`);
+  $('g-maxR').setAttribute('transform', `translate(${pr[0]},${pr[1]}) rotate(${mr + 180})`);
+  $('g-maxL').style.opacity = ml > 1 ? 1 : 0; $('g-maxR').style.opacity = mr > 1 ? 1 : 0;
 }
 
 // ---------------- UI loop ----------------
@@ -193,9 +198,12 @@ function loop() {
   const L = Math.round(live.disp);
   const maxL = rec ? rec.maxL : 0, maxR = rec ? rec.maxR : 0;
   $('lean-num').textContent = Math.abs(L);
-  $('lean-side').textContent = L <= -1 ? 'LEFT' : L >= 1 ? 'RIGHT' : ' ';
+  const side = L <= -1 ? 'LEFT' : L >= 1 ? 'RIGHT' : '';
+  const sideEl = $('lean-side');
+  if (sideEl.dataset.v !== side) { sideEl.dataset.v = side; sideEl.textContent = side; sideEl.style.visibility = side ? 'visible' : 'hidden'; }
   drawGauge(live.disp, maxL, maxR);
   if (frame % 10) return;
+  const now = new Date(); $('clock').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   $('max-l').textContent = Math.round(maxL) + '°';
   $('max-r').textContent = Math.round(maxR) + '°';
   if (rec) {
@@ -205,14 +213,14 @@ function loop() {
   }
   // chips
   const gAge = (performance.now() - live.gpsT) / 1000;
-  if (live.gps && gAge < 5) setChip('c-gps', `GPS ±${Math.round(live.gps.accuracy)} m`, live.gps.accuracy < 15 ? 'ok' : 'warn');
-  else if (sensorsStarted || demo) setChip('c-gps', 'GPS searching…', 'warn');
+  if (live.gps && gAge < 5) setChip('c-gps', `GPS ${Math.round(live.gps.accuracy)}m`, live.gps.accuracy < 15 ? 'ok' : 'warn');
+  else if (sensorsStarted || demo) setChip('c-gps', 'GPS …', 'warn');
   const mAge = (performance.now() - hub.lastMotion) / 1000;
-  if (live.motionSeen && mAge < 1) setChip('c-sens', `Sensors ${Math.round(hub.rate)} Hz`, 'ok');
+  if (live.motionSeen && mAge < 1) setChip('c-sens', `IMU ${Math.round(hub.rate)}Hz`, 'ok');
   else if (sensorsStarted) setChip('c-sens', 'No motion data', 'bad');
   const c = demo ? activeCal : cal;
   if (!c) setChip('c-cal', 'Not calibrated', 'bad');
-  else setChip('c-cal', c.fwdSource === 'rock' ? 'Calibrated' : c.fwdSource === 'ride' ? 'Calibrated (learned)' : 'Zeroed, direction pending', c.fwdSource === 'guess' ? 'warn' : 'ok');
+  else setChip('c-cal', c.fwdSource === 'guess' ? 'Learning mount' : 'Cal OK', c.fwdSource === 'guess' ? 'warn' : 'ok');
   $('c-rec').hidden = !rec; $('c-demo').hidden = !demo;
   if (demo) $('btn-enable').hidden = true;
   if (opts.debug && est) {
@@ -314,6 +322,8 @@ $('btn-demo-fast').onclick = () => startDemo(true);
 
 // ---------------- tabs ----------------
 function showView(id) {
+  document.body.classList.toggle('on-ride', id === 'v-ride');
+  document.body.classList.remove('menu-open');
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === id));
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === id));
   if (id === 'v-rides') renderRides();
@@ -321,6 +331,8 @@ function showView(id) {
   if (id === 'v-ride' && lmap) setTimeout(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }, 50);
 }
 document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showView(b.dataset.v)));
+$('btn-menu').onclick = () => document.body.classList.toggle('menu-open');
+$('mapwrap').addEventListener('pointerdown', (e) => { if (e.target.closest('#btn-menu') == null) document.body.classList.remove('menu-open'); });
 
 // ---------------- rides list ----------------
 async function renderRides() {
@@ -371,6 +383,8 @@ for (const [id, key] of [['o-course', 'course'], ['o-debug', 'debug'], ['o-awake
   const el = $(id); el.checked = !!opts[key];
   el.onchange = () => { opts[key] = el.checked; store.set('opts', opts); if (key === 'course' && lastFix) mapFollow(lastFix, true); };
 }
+$('o-mapstyle').value = opts.mapstyle;
+$('o-mapstyle').onchange = (e) => { opts.mapstyle = e.target.value; store.set('opts', opts); if (lmap) lmap.setStyle(styleUrl(opts.mapstyle)); };
 $('btn-backup').onclick = async () => {
   const rides = await db.allRides();
   const blob = new Blob([JSON.stringify({ app: 'lean', version: VERSION, rides })], { type: 'application/json' });
@@ -502,6 +516,7 @@ async function recoverLive() {
 
 function boot() {
   $('ver').textContent = `Lean prototype v${VERSION}`;
+  document.body.classList.add('on-ride');
   initGauge(); drawGauge(0, 0, 0);
   try { initMap(); } catch (e) { console.warn('map failed', e); }
   loop();

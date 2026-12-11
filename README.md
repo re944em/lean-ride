@@ -20,4 +20,4 @@ Current result: about 0.2–0.3° RMS and under 1° worst case on the simulated 
 The simulator assumes a thin-tire bike and ideal sensors apart from noise, bias and vibration, so real-ride accuracy has to be confirmed on the road.
 
 ## Files
-`index.html`, `css/app.css`, `js/` (main, fusion, sensors, sim, db, analysis, charts, rideview, share), `sw.js` (offline), `manifest.webmanifest`, `icons/`, `vendor/maplibre/` (MapLibre GL, BSD-3). Map: OpenFreeMap vector tiles, © OpenStreetMap contributors.
+`index.html`, `css/app.css`, `js/` (main, fusion, sensors, sim, db, analysis, charts, rideview, share), `sw.js` (offline), `manifest.webmanifest`, `icons/`, `vendor/maplibre/` (MapLibre GL, BSD-3), `fonts/` (Barlow Condensed, SIL OFL). Map: OpenFreeMap vector tiles, © OpenStreetMap contributors.

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Lean</title>
 <meta name="description" content="Motorcycle lean angle and ride logger">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -21,38 +21,40 @@
 
   <!-- ============ RIDE ============ -->
   <section id="v-ride" class="view on" aria-label="Ride">
-    <div class="chips">
-      <span id="c-gps" class="chip">GPS</span>
-      <span id="c-sens" class="chip">Sensors</span>
-      <span id="c-cal" class="chip">Not calibrated</span>
-      <span id="c-rec" class="chip rec" hidden>● REC</span>
-      <span id="c-demo" class="chip demo" hidden>DEMO</span>
-    </div>
-
-    <div class="gauge">
-      <svg id="gauge" viewBox="0 0 320 176" aria-hidden="true">
-        <g id="g-ticks"></g>
-        <path id="g-track" fill="none" stroke="#1d232b" stroke-width="14" stroke-linecap="round"/>
-        <path id="g-fill" fill="none" stroke-width="14" stroke-linecap="round"/>
-        <polygon id="g-maxL" points="0,0 -7,-13 7,-13" fill="#56c8ff"/>
-        <polygon id="g-maxR" points="0,0 -7,-13 7,-13" fill="#ff9a3c"/>
-      </svg>
-      <div class="lean"><span id="lean-num">0</span><span class="deg">°</span><div id="lean-side" class="side">&nbsp;</div></div>
-      <div class="maxes">
-        <div class="max l"><small>Max left</small><b id="max-l">0°</b></div>
-        <div class="max r"><small>Max right</small><b id="max-r">0°</b></div>
+    <div class="dash">
+      <div class="dtop">
+        <div class="chips">
+          <span id="c-gps" class="chip">GPS</span>
+          <span id="c-sens" class="chip">Sensors</span>
+          <span id="c-cal" class="chip">Not calibrated</span>
+          <span id="c-rec" class="chip rec" hidden>REC</span>
+          <span id="c-demo" class="chip demo" hidden>DEMO</span>
+        </div>
+        <span id="clock" class="clock">--:--</span>
       </div>
-    </div>
-
-    <div class="stats">
-      <div><small>Avg speed</small><b id="s-avg">0</b><i>km/h</i></div>
-      <div><small>Distance</small><b id="s-km">0.00</b><i>km</i></div>
-      <div><small>Time</small><b id="s-time">0:00</b><i>&nbsp;</i></div>
+      <div class="gauge">
+        <svg id="gauge" viewBox="0 0 320 178" aria-hidden="true">
+          <g id="g-ticks"></g>
+          <path id="g-fill" fill="none" stroke-width="12"/>
+          <polygon id="g-maxL" points="0,0 -6,-11 6,-11"/>
+          <polygon id="g-maxR" points="0,0 -6,-11 6,-11"/>
+        </svg>
+        <div class="lean"><span id="lean-num">0</span><span class="deg">°</span></div>
+        <div id="lean-side" class="side" style="visibility:hidden"></div>
+      </div>
+      <div class="dlist">
+        <div><span>MAX L</span><b id="max-l">0°</b></div>
+        <div><span>MAX R</span><b id="max-r">0°</b></div>
+        <div><span>AVG</span><b id="s-avg">0</b><i>km/h</i></div>
+        <div><span>DIST</span><b id="s-km">0.00</b><i>km</i></div>
+        <div><span>TIME</span><b id="s-time">0:00</b></div>
+      </div>
     </div>
 
     <div class="mapwrap" id="mapwrap">
       <div id="livemap"></div>
-      <div id="rider" class="rider"><svg viewBox="0 0 30 30"><path d="M15 2 L26 27 L15 21 L4 27 Z" fill="#fff" stroke="#0b0d10" stroke-width="2"/></svg></div>
+      <div id="rider" class="rider"><svg viewBox="0 0 30 30"><path d="M15 2 L26 27 L15 21 L4 27 Z" fill="#d6001c" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg></div>
+      <button id="btn-menu" class="menubtn" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
       <div class="mapbtns"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
       <div id="bg-warn" class="banner" hidden>Recording pauses when the app is in the background. Keep Lean open on screen.</div>
       <div id="debug" class="debug" hidden></div>
@@ -86,6 +88,7 @@
 
       <div class="card">
         <h2>Display</h2>
+        <label class="row"><span>Map colors</span><select id="o-mapstyle"><option value="positron">Light grey</option><option value="liberty">Full color</option><option value="dark">Dark</option></select></label>
         <label class="row"><span>Map turns with the bike (course up)</span><input type="checkbox" id="o-course"></label>
         <label class="row"><span>Show technical numbers on ride screen</span><input type="checkbox" id="o-debug"></label>
         <label class="row"><span>Keep screen on while riding</span><input type="checkbox" id="o-awake"></label>

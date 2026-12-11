@@ -8,10 +8,10 @@ function setup(cv) {
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
-  g.font = '12px -apple-system, system-ui, sans-serif';
+  g.font = '600 13px Dash, "Arial Narrow", sans-serif';
   return { g, w, h };
 }
-const INK = '#9aa3ad', GRID = 'rgba(255,255,255,0.08)';
+const INK = '#6b6b66', GRID = 'rgba(0,0,0,0.09)';
 
 // Lean over time (colored area, right up / left down) with speed as a line.
 export function leanTimeline(cv, samples, cursorT = null) {
@@ -40,10 +40,10 @@ export function leanTimeline(cv, samples, cursorT = null) {
     const x = X(s[0]);
     g.fillRect(x, Math.min(mid, Y(s[1])), 1.2, Math.abs(Y(s[1]) - mid) || 0.5);
   }
-  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 1.3; g.beginPath();
+  g.strokeStyle = '#0b0b0b'; g.lineWidth = 1.4; g.beginPath();
   for (let k = 0; k < samples.length; k += step) { const s = samples[k]; const x = X(s[0]), y = YV(s[2] * 3.6); k ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.stroke();
-  if (cursorT != null) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(cursorT), pad.t); g.lineTo(X(cursorT), h - pad.b); g.stroke(); }
+  if (cursorT != null) { g.strokeStyle = '#d6001c'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(cursorT), pad.t); g.lineTo(X(cursorT), h - pad.b); g.stroke(); }
   const mins = (t1 - t0) / 60;
   g.fillStyle = INK; g.textAlign = 'center';
   const tick = mins > 60 ? 15 : mins > 20 ? 5 : mins > 6 ? 2 : 1;
@@ -68,11 +68,11 @@ export function leanVsSpeed(cv, samples) {
   const step = Math.max(1, Math.floor(samples.length / 2500));
   for (let k = 0; k < samples.length; k += step) {
     const s = samples[k]; if (s[2] < 1) continue;
-    g.fillStyle = s[1] >= 0 ? 'rgba(255,150,60,0.55)' : 'rgba(80,200,255,0.55)';
+    g.fillStyle = s[1] >= 0 ? 'rgba(214,0,28,0.5)' : 'rgba(11,11,11,0.45)';
     g.fillRect(X(s[2] * 3.6) - 1, Y(s[1]) - 1, 2.2, 2.2);
   }
-  g.textAlign = 'left'; g.fillStyle = 'rgb(80,200,255)'; g.fillText('● left', pad.l + 6, pad.t + 12);
-  g.fillStyle = 'rgb(255,150,60)'; g.fillText('● right', pad.l + 56, pad.t + 12);
+  g.textAlign = 'left'; g.fillStyle = '#0b0b0b'; g.fillText('● left', pad.l + 6, pad.t + 12);
+  g.fillStyle = '#d6001c'; g.fillText('● right', pad.l + 56, pad.t + 12);
 }
 
 // Longitudinal g over time: acceleration up (green), braking down (red).
@@ -91,10 +91,10 @@ export function gForce(cv, samples, cursorT = null) {
   const step = Math.max(1, Math.floor(samples.length / (w - pad.l - pad.r)));
   for (let k = 0; k < samples.length; k += step) {
     const s = samples[k], a = s[3];
-    g.fillStyle = a >= 0 ? 'rgba(110,220,120,0.9)' : 'rgba(255,80,80,0.9)';
+    g.fillStyle = a >= 0 ? 'rgba(16,163,69,0.9)' : 'rgba(214,0,28,0.9)';
     g.fillRect(X(s[0]), Math.min(mid, Y(a)), 1.2, Math.abs(Y(a) - mid) || 0.5);
   }
-  if (cursorT != null) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(cursorT), pad.t); g.lineTo(X(cursorT), h - pad.b); g.stroke(); }
+  if (cursorT != null) { g.strokeStyle = '#0b0b0b'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(cursorT), pad.t); g.lineTo(X(cursorT), h - pad.b); g.stroke(); }
   g.fillStyle = INK; g.fillText('accelerating', pad.l + 4, pad.t + 12); g.fillText('braking', pad.l + 4, h - pad.b - 4);
 }
 
@@ -114,5 +114,5 @@ export function routeSVG(thumb, w = 120, h = 90, strokeW = 3) {
     segs += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${leanColor(thumb[i][2] || 0)}"/>`;
   }
   const [sx, sy] = P(thumb[0][0], thumb[0][1]);
-  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" stroke-width="${strokeW}" stroke-linecap="round">${segs}<circle cx="${sx}" cy="${sy}" r="${strokeW + 1}" fill="#fff"/></svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" stroke-width="${strokeW}" stroke-linecap="round">${segs}<circle cx="${sx}" cy="${sy}" r="${strokeW + 1}" fill="#0b0b0b"/></svg>`;
 }

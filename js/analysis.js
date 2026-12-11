@@ -26,7 +26,7 @@ export function stepDistance(prev, p) {
 export function leanColor(deg) {
   const a = Math.min(55, Math.abs(deg));
   // calm teal -> yellow -> orange -> hot red
-  const stops = [[0, [64, 196, 190]], [15, [150, 220, 90]], [28, [250, 210, 40]], [40, [255, 128, 30]], [50, [240, 40, 60]], [55, [220, 30, 120]]];
+  const stops = [[0, [0, 140, 130]], [15, [90, 170, 40]], [28, [235, 170, 0]], [40, [240, 100, 0]], [50, [214, 0, 28]], [55, [140, 0, 40]]];
   for (let i = 1; i < stops.length; i++) {
     if (a <= stops[i][0]) {
       const [a0, c0] = stops[i - 1], [a1, c1] = stops[i];
@@ -34,7 +34,7 @@ export function leanColor(deg) {
       return `rgb(${c0.map((c, j) => Math.round(c + (c1[j] - c) * k)).join(',')})`;
     }
   }
-  return 'rgb(220,30,120)';
+  return 'rgb(140,0,40)';
 }
 
 function interpTrack(track, t) {
