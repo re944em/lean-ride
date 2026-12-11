@@ -1,0 +1,47 @@
+// Offline support: the app itself is cached on install; map tiles are cached as you see them.
+const VERSION = 'lean-v0.1.0';
+const APP = [
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  'js/main.js', 'js/fusion.js', 'js/sensors.js', 'js/db.js', 'js/analysis.js', 'js/charts.js', 'js/rideview.js', 'js/share.js', 'js/sim.js',
+  'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+];
+const TILES = 'lean-tiles';
+const MAX_TILES = 4000;
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== TILES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET') return;
+  if (url.hostname.endsWith('basemaps.cartocdn.com')) {
+    e.respondWith(caches.open(TILES).then(async (c) => {
+      const hit = await c.match(e.request);
+      if (hit) return hit;
+      try {
+        const r = await fetch(e.request);
+        if (r.ok || r.type === 'opaque') { c.put(e.request, r.clone()); trim(c); }
+        return r;
+      } catch { return new Response('', { status: 504 }); }
+    }));
+    return;
+  }
+  if (url.origin === location.origin) {
+    // app files: network first (so updates arrive), cache when offline
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3500);
+    e.respondWith(fetch(e.request, { signal: ctl.signal }).then((r) => {
+      clearTimeout(tm);
+      if (r.ok) { const cl = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, cl)); }
+      return r;
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))));
+  }
+});
+let trimming = false;
+async function trim(c) {
+  if (trimming) return; trimming = true;
+  try { const ks = await c.keys(); for (let i = 0; i < ks.length - MAX_TILES; i++) await c.delete(ks[i]); } finally { trimming = false; }
+}

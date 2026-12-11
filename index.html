@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Lean</title>
+<meta name="description" content="Motorcycle lean angle and ride logger">
+<meta name="theme-color" content="#0b0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lean">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main id="app">
+
+  <!-- ============ RIDE ============ -->
+  <section id="v-ride" class="view on" aria-label="Ride">
+    <div class="chips">
+      <span id="c-gps" class="chip">GPS</span>
+      <span id="c-sens" class="chip">Sensors</span>
+      <span id="c-cal" class="chip">Not calibrated</span>
+      <span id="c-rec" class="chip rec" hidden>● REC</span>
+      <span id="c-demo" class="chip demo" hidden>DEMO</span>
+    </div>
+
+    <div class="gauge">
+      <svg id="gauge" viewBox="0 0 320 176" aria-hidden="true">
+        <g id="g-ticks"></g>
+        <path id="g-track" fill="none" stroke="#1d232b" stroke-width="14" stroke-linecap="round"/>
+        <path id="g-fill" fill="none" stroke-width="14" stroke-linecap="round"/>
+        <polygon id="g-maxL" points="0,0 -7,-13 7,-13" fill="#56c8ff"/>
+        <polygon id="g-maxR" points="0,0 -7,-13 7,-13" fill="#ff9a3c"/>
+      </svg>
+      <div class="lean"><span id="lean-num">0</span><span class="deg">°</span><div id="lean-side" class="side">&nbsp;</div></div>
+      <div class="maxes">
+        <div class="max l"><small>Max left</small><b id="max-l">0°</b></div>
+        <div class="max r"><small>Max right</small><b id="max-r">0°</b></div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div><small>Avg speed</small><b id="s-avg">0</b><i>km/h</i></div>
+      <div><small>Distance</small><b id="s-km">0.00</b><i>km</i></div>
+      <div><small>Time</small><b id="s-time">0:00</b><i>&nbsp;</i></div>
+    </div>
+
+    <div class="mapwrap" id="mapwrap">
+      <div id="livemap"></div>
+      <div id="rider" class="rider"><svg viewBox="0 0 30 30"><path d="M15 2 L26 27 L15 21 L4 27 Z" fill="#fff" stroke="#0b0d10" stroke-width="2"/></svg></div>
+      <div class="mapbtns"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
+      <div id="bg-warn" class="banner" hidden>Recording pauses when the app is in the background. Keep Lean open on screen.</div>
+      <div id="debug" class="debug" hidden></div>
+      <button id="btn-start" class="start">Start ride</button>
+      <button id="btn-stop" class="stop" hidden><span class="ring"></span>Hold to stop</button>
+      <button id="btn-enable" class="enable" hidden>Tap to turn on sensors</button>
+    </div>
+  </section>
+
+  <!-- ============ RIDES ============ -->
+  <section id="v-rides" class="view" aria-label="Rides">
+    <header class="head"><h1>Rides</h1><p id="totals"></p></header>
+    <div id="ride-list" class="list"></div>
+  </section>
+
+  <!-- ============ SETTINGS ============ -->
+  <section id="v-settings" class="view" aria-label="Settings">
+    <header class="head"><h1>Settings</h1></header>
+    <div class="list">
+      <div class="card">
+        <h2>Lean calibration</h2>
+        <p id="cal-status" class="muted">Not calibrated yet.</p>
+        <button id="btn-cal" class="primary big">Calibrate lean (zero)</button>
+        <p class="muted small">Do this once with the phone in its mount, sitting on the bike, holding it upright (not on the side stand). It is saved, so you only redo it if you move the mount.</p>
+      </div>
+
+      <div class="card">
+        <h2>Live sensors</h2>
+        <div id="live" class="live"></div>
+      </div>
+
+      <div class="card">
+        <h2>Display</h2>
+        <label class="row"><span>Map turns with the bike (course up)</span><input type="checkbox" id="o-course"></label>
+        <label class="row"><span>Show technical numbers on ride screen</span><input type="checkbox" id="o-debug"></label>
+        <label class="row"><span>Keep screen on while riding</span><input type="checkbox" id="o-awake"></label>
+        <label class="row"><span>Swap left and right</span><input type="checkbox" id="o-swap"></label>
+      </div>
+
+      <div class="card">
+        <h2>Try it without riding</h2>
+        <p class="muted small">Plays a simulated 3 km ride through the real lean math, including calibration, and saves it as a demo ride. It does not touch your real calibration.</p>
+        <div class="btnrow"><button id="btn-demo">Run demo ride</button><button id="btn-demo-fast">Run 4× faster</button></div>
+      </div>
+
+      <div class="card">
+        <h2>Your data</h2>
+        <p class="muted small">Rides are stored only on this phone, inside the app.</p>
+        <div class="btnrow"><button id="btn-backup">Back up all rides</button><label class="filebtn">Restore backup<input type="file" id="in-restore" accept=".json,application/json"></label></div>
+        <button id="btn-wipe" class="danger">Delete all rides</button>
+      </div>
+      <p class="muted small center" id="ver"></p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" role="tablist">
+  <button data-v="v-ride" class="on" role="tab"><svg viewBox="0 0 24 24"><path d="M3 17a9 9 0 0 1 18 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 17l5-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Ride</button>
+  <button data-v="v-rides" role="tab"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Rides</button>
+  <button data-v="v-settings" role="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Settings</button>
+</nav>
+
+<!-- ride detail -->
+<div id="detail" class="sheet" hidden>
+  <div class="sheethead"><button id="d-back" class="back">‹ Rides</button><span id="d-title"></span></div>
+  <div class="sheetbody" id="d-body"></div>
+</div>
+
+<!-- calibration wizard -->
+<div id="calib" class="sheet" hidden>
+  <div class="sheethead"><button id="k-close" class="back">‹ Back</button><span>Calibrate lean</span></div>
+  <div class="sheetbody wiz" id="k-body"></div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
