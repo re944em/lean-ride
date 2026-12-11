@@ -13,10 +13,17 @@ export function makeMap(container, opts = {}, style = 'positron') {
     container, style: styleUrl(style), attributionControl: { compact: true },
     fadeDuration: 0, maxPitch: 60, ...opts,
   });
+  map.__style = style || 'positron';
+  // Light grey style: give land a cooler, slightly darker tone so the map stands
+  // apart from the off-white dash panel next to it.
+  map.on('style.load', () => {
+    if (map.__style !== 'positron') return;
+    try { if (map.getLayer('background')) map.setPaintProperty('background', 'background-color', '#dfe2e6'); } catch {}
+  });
   // If the chosen style ever fails to load, fall back to the standard one.
   let fell = false;
   map.on('error', (e) => {
-    if (!fell && !map.isStyleLoaded() && /style/i.test(String(e?.error?.message || ''))) { fell = true; map.setStyle(styleUrl('liberty')); }
+    if (!fell && !map.isStyleLoaded() && /style/i.test(String(e?.error?.message || ''))) { fell = true; map.__style = 'liberty'; map.setStyle(styleUrl('liberty')); }
   });
   return map;
 }
@@ -36,3 +43,5 @@ export function addRouteLayer(map, id, width = 5) {
 export function segFeature(a, b, color) {
   return { type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: [a, b] } };
 }
+
+export function setMapStyle(map, name) { map.__style = name; map.setStyle(styleUrl(name)); }

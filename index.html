@@ -32,7 +32,7 @@
         </div>
         <span id="clock" class="clock">--:--</span>
       </div>
-      <div class="gauge">
+      <div class="gauge"><div class="gwrap">
         <svg id="gauge" viewBox="0 0 320 178" aria-hidden="true">
           <g id="g-ticks"></g>
           <path id="g-fill" fill="none" stroke-width="12"/>
@@ -41,7 +41,7 @@
         </svg>
         <div class="lean"><span id="lean-num">0</span><span class="deg">°</span></div>
         <div id="lean-side" class="side" style="visibility:hidden"></div>
-      </div>
+      </div></div>
       <div class="dlist">
         <div><span>MAX L</span><b id="max-l">0°</b></div>
         <div><span>MAX R</span><b id="max-r">0°</b></div>
@@ -54,14 +54,15 @@
     <div class="mapwrap" id="mapwrap">
       <div id="livemap"></div>
       <div id="rider" class="rider"><svg viewBox="0 0 30 30"><path d="M15 2 L26 27 L15 21 L4 27 Z" fill="#d6001c" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg></div>
-      <div class="mapbtns"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
+      <div class="mapbtns">
+        <button id="btn-start" class="recbtn start" aria-label="Start ride"><i></i></button>
+        <button id="btn-stop" class="recbtn stop" aria-label="Hold to stop the ride" hidden><svg viewBox="0 0 60 60"><circle class="track" cx="30" cy="30" r="26"/><circle class="prog" cx="30" cy="30" r="26" pathLength="100"/></svg><i></i></button>
+        <button id="z-in" class="zb" aria-label="Zoom in">+</button><button id="z-out" class="zb" aria-label="Zoom out">−</button>
+      </div>
       <div id="bg-warn" class="banner" hidden>Recording pauses when the app is in the background. Keep Lean open on screen.</div>
       <div id="debug" class="debug" hidden></div>
       <button id="btn-enable" class="enable" hidden>Tap to turn on sensors</button>
     </div>
-    <!-- record / stop: a small round icon, off the map's centre -->
-    <button id="btn-start" class="recbtn start" aria-label="Start ride"><i></i></button>
-    <button id="btn-stop" class="recbtn stop" aria-label="Hold to stop the ride" hidden><svg viewBox="0 0 60 60"><circle class="track" cx="30" cy="30" r="26"/><circle class="prog" cx="30" cy="30" r="26" pathLength="100"/></svg><i></i></button>
   </section>
 
   <!-- ============ RIDES ============ -->
@@ -73,42 +74,41 @@
   <!-- ============ SETTINGS ============ -->
   <section id="v-settings" class="view" aria-label="Settings">
     <header class="head"><h1>Settings</h1></header>
-    <div class="list">
+    <div class="list setlist">
       <div class="card">
         <h2>Lean calibration</h2>
         <p id="cal-status" class="muted">Not calibrated yet.</p>
-        <button id="btn-cal" class="primary big">Calibrate lean (zero)</button>
-        <p class="muted small">Do this once with the phone in its mount, sitting on the bike, holding it upright (not on the side stand). It is saved, so you only redo it if you move the mount.</p>
-      </div>
-
-      <div class="card">
-        <h2>Live sensors</h2>
-        <div id="live" class="live"></div>
+        <button id="btn-cal" class="primary big">Calibrate lean</button>
+        <p class="muted small">Do it once with the phone in its mount, sitting on the bike and holding it upright (not on the side stand). Redo it only if you move the mount.</p>
+        <details class="tech"><summary>Sensor readout</summary><div id="live" class="live"></div></details>
       </div>
 
       <div class="card">
         <h2>Display</h2>
         <label class="row"><span>Map colors</span><select id="o-mapstyle"><option value="positron">Light grey</option><option value="liberty">Full color</option><option value="dark">Dark</option></select></label>
-        <label class="row"><span>Map turns with the bike (course up)</span><input type="checkbox" id="o-course"></label>
-        <label class="row"><span>Show technical numbers on ride screen</span><input type="checkbox" id="o-debug"></label>
-        <label class="row"><span>Keep screen on while riding</span><input type="checkbox" id="o-awake"></label>
-        <label class="row"><span>Swap left and right</span><input type="checkbox" id="o-swap"></label>
+        <label class="row"><span>Map turns with the bike</span><input type="checkbox" role="switch" id="o-course"></label>
+        <label class="row"><span>Keep screen on while riding</span><input type="checkbox" role="switch" id="o-awake"></label>
+        <label class="row"><span>Swap left and right</span><input type="checkbox" role="switch" id="o-swap"></label>
+        <label class="row"><span>Technical numbers on the map</span><input type="checkbox" role="switch" id="o-debug"></label>
       </div>
 
       <div class="card">
         <h2>Try it without riding</h2>
-        <p class="muted small">Plays a simulated 3 km ride through the real lean math, including calibration, and saves it as a demo ride. It does not touch your real calibration.</p>
-        <div class="btnrow"><button id="btn-demo">Run demo ride</button><button id="btn-demo-fast">Run 4× faster</button></div>
+        <p class="muted small">Plays a simulated 3 km ride through the real lean math and saves it as a demo ride. Your calibration is not touched.</p>
+        <div class="btnrow"><button id="btn-demo">Demo ride</button><button id="btn-demo-fast">Demo 4× faster</button></div>
       </div>
 
       <div class="card">
         <h2>Your data</h2>
         <p class="muted small">Rides are stored only on this phone, inside the app.</p>
-        <div class="btnrow"><button id="btn-backup">Back up all rides</button><label class="filebtn">Restore backup<input type="file" id="in-restore" accept=".json,application/json"></label></div>
+        <div class="btnrow"><button id="btn-backup">Back up rides</button><label class="filebtn">Restore<input type="file" id="in-restore" accept=".json,application/json"></label></div>
         <button id="btn-wipe" class="danger">Delete all rides</button>
       </div>
-      <p class="muted small center" id="ver"></p>
-      <p class="muted small center">Map data © OpenStreetMap contributors · tiles by OpenFreeMap · OpenMapTiles</p>
+
+      <div class="foot">
+        <p id="ver"></p>
+        <p>Map data © OpenStreetMap contributors · tiles by OpenFreeMap · OpenMapTiles</p>
+      </div>
     </div>
   </section>
 </main>

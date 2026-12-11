@@ -4,9 +4,9 @@ import { db } from './db.js';
 import { summarize, stepDistance, leanColor, fmt } from './analysis.js';
 import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
-import { makeMap, addRouteLayer, segFeature, styleUrl } from './map.js';
+import { makeMap, addRouteLayer, segFeature, styleUrl, setMapStyle } from './map.js';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -383,7 +383,7 @@ for (const [id, key] of [['o-course', 'course'], ['o-debug', 'debug'], ['o-awake
   el.onchange = () => { opts[key] = el.checked; store.set('opts', opts); if (key === 'course' && lastFix) mapFollow(lastFix, true); };
 }
 $('o-mapstyle').value = opts.mapstyle;
-$('o-mapstyle').onchange = (e) => { opts.mapstyle = e.target.value; store.set('opts', opts); if (lmap) lmap.setStyle(styleUrl(opts.mapstyle)); };
+$('o-mapstyle').onchange = (e) => { opts.mapstyle = e.target.value; store.set('opts', opts); if (lmap) setMapStyle(lmap, opts.mapstyle); };
 $('btn-backup').onclick = async () => {
   const rides = await db.allRides();
   const blob = new Blob([JSON.stringify({ app: 'lean', version: VERSION, rides })], { type: 'application/json' });
@@ -427,14 +427,14 @@ $('btn-cal').onclick = async () => {
   step1();
 };
 function step1(err = '') {
-  wiz(`<div class="stepn">STEP 1 OF 2</div><h2>Hold the bike upright</h2>
+  wiz(`<div class="wt"><div class="stepn">Step 1 of 2</div><h2>Hold the bike upright</h2>
     <p>Phone in its mount. Sit on the bike, feet down, and hold it straight up, not on the side stand.</p>
-    <p class="muted">Then tap the button and stay still for 2 seconds.</p>
-    ${err ? `<p class="err">${esc(err)}</p>` : ''}
-    <button id="k1" class="primary big">Zero lean now</button>`);
+    <p class="muted">Then tap the button and stay still for 2 seconds.</p></div>
+    <div class="wa">${err ? `<p class="err">${esc(err)}</p>` : ''}
+    <button id="k1" class="primary big">Zero lean now</button></div>`);
   $('k1').onclick = () => {
     const acc = [], gyro = []; const t0 = performance.now();
-    wiz(`<div class="stepn">STEP 1 OF 2</div><h2>Keep still…</h2><div class="bigtxt" id="kc">2.0</div>`);
+    wiz(`<div class="wt"><div class="stepn">Step 1 of 2</div><h2>Keep still…</h2></div><div class="wa"><div class="bigtxt" id="kc">2.0</div></div>`);
     calSink = (a, g) => { acc.push(a); gyro.push(g); };
     const tm = setInterval(() => {
       const left = 2 - (performance.now() - t0) / 1000;
@@ -453,19 +453,19 @@ function step1(err = '') {
   };
 }
 function step2(err = '') {
-  wiz(`<div class="stepn">STEP 2 OF 2</div><h2>Rock the bike</h2>
-    <p>Tap start, then lean the bike gently to the <b>LEFT</b> (about a hand’s width), then to the <b>RIGHT</b>, then back upright.</p>
-    <p class="muted">This measures how the phone is twisted in its mount.</p>
-    ${err ? `<p class="err">${esc(err)}</p>` : ''}
+  wiz(`<div class="wt"><div class="stepn">Step 2 of 2</div><h2>Rock the bike</h2>
+    <p>Tap start, then lean the bike gently to the <b>left</b> (about a hand’s width), then to the <b>right</b>, then back upright.</p>
+    <p class="muted">This measures how the phone is twisted in its mount.</p></div>
+    <div class="wa">${err ? `<p class="err">${esc(err)}</p>` : ''}
     <button id="k2" class="primary big">Start</button>
-    <button id="k2s">Skip: learn it on my next ride</button>`);
+    <button id="k2s" class="big">Skip, learn it while riding</button></div>`);
   $('k2s').onclick = () => done('Zeroed. The mount direction will be learned in the first minute of riding: ride straight, accelerate and brake normally.');
   $('k2').onclick = () => {
     const samples = []; const t0 = performance.now();
-    wiz(`<div class="stepn">STEP 2 OF 2</div><h2>Lean left, then right</h2>
-      <div class="tilt"><i id="kt"></i><span style="left:0">left</span><span style="right:0">right</span></div>
-      <div class="seen"><span id="kl">Left</span><span id="kr">Right</span></div>
-      <button id="k2d" class="big">Done</button>`);
+    wiz(`<div class="wt"><div class="stepn">Step 2 of 2</div><h2>Lean left, then right</h2>
+      <div class="seen"><span id="kl">Left</span><span id="kr">Right</span></div></div>
+      <div class="wa"><div class="tilt"><i id="kt"></i><span style="left:0">left</span><span style="right:0">right</span></div>
+      <button id="k2d" class="big">Done</button></div>`);
     let ph = 0; // 0 wait, 1 leaning left, 2 back up, 3 leaning right, 4 back up
     calSink = (a, g, t) => {
       samples.push({ t, acc: a, gyro: g });
@@ -495,7 +495,7 @@ function step2(err = '') {
   };
 }
 function done(msg) {
-  wiz(`<h2>Calibrated</h2><p>${esc(msg)}</p><p class="muted">Lean should now read 0° with the bike upright. It is saved for future rides.</p><button id="k3" class="primary big">Finish</button>`);
+  wiz(`<div class="wt"><div class="stepn">All set</div><h2>Calibrated</h2><p>${esc(msg)}</p><p class="muted">Lean should now read 0° with the bike upright. It is saved for future rides.</p></div><div class="wa"><button id="k3" class="primary big">Finish</button></div>`);
   $('k3').onclick = () => { $('calib').hidden = true; renderCal(); showView('v-ride'); };
 }
 function saveCal(c) { cal = c; store.set('cal', c); makeEstimator(c); }
@@ -512,6 +512,22 @@ async function recoverLive() {
     await db.clearLive();
   } catch {}
 }
+
+// iOS home-screen apps sometimes report a viewport shorter than the screen,
+// which leaves a dead band at the bottom. Size the app from the screen instead.
+function fitHeight() {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  let h = innerHeight;
+  if (standalone && screen.height) {
+    const land = matchMedia('(orientation: landscape)').matches;
+    const sh = land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+    if (sh > h && sh - h < 140) h = sh;
+  }
+  document.documentElement.style.setProperty('--apph', h + 'px');
+}
+fitHeight();
+addEventListener('resize', fitHeight);
+addEventListener('orientationchange', () => setTimeout(fitHeight, 300));
 
 function boot() {
   $('ver').textContent = `Lean prototype v${VERSION}`;
