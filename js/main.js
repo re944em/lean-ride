@@ -5,7 +5,7 @@ import { summarize, stepDistance, leanColor, fmt } from './analysis.js';
 import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -118,13 +118,13 @@ async function startSensors(fromTap) {
 
 // ---------------- live map ----------------
 let lmap = null, tiles = null, rotAcc = 0, rotPrev = 0, trailLayer = null, trailPrev = null, mapZoom = 16;
-const TILE_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>';
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 function initMap() {
   const wrap = $('mapwrap'), el = $('livemap');
   sizeMap();
   lmap = L.map(el, { zoomControl: false, attributionControl: true, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, fadeAnimation: false, zoomSnap: 1 });
-  tiles = L.tileLayer(TILE_URL, { attribution: ATTR, maxZoom: 19, subdomains: 'abcd', keepBuffer: 4 }).addTo(lmap);
+  tiles = L.tileLayer(TILE_URL, { attribution: ATTR, maxZoom: 19, keepBuffer: 4 }).addTo(lmap);
   trailLayer = L.layerGroup().addTo(lmap);
   const last = store.get('lastPos', [32.0853, 34.7818]);
   lmap.setView(last, mapZoom);

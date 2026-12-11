@@ -72,7 +72,7 @@ export async function openRide(id, { onChange, toast }) {
   // map
   if (map) { map.remove(); map = null; }
   map = L.map('dmap', { zoomControl: false, attributionControl: true });
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19, attribution: '© OpenStreetMap © CARTO' }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
   const tr = ride.track.filter((p) => p[4] < 40);
   for (let i = 1; i < tr.length; i++) {
     L.polyline([[tr[i - 1][LAT], tr[i - 1][LON]], [tr[i][LAT], tr[i][LON]]], { color: leanColor(tr[i][5]), weight: 5, opacity: 0.95, interactive: false }).addTo(map);

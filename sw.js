@@ -1,5 +1,5 @@
 // Offline support: the app itself is cached on install; map tiles are cached as you see them.
-const VERSION = 'lean-v0.1.0';
+const VERSION = 'lean-v0.1.1';
 const APP = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/fusion.js', 'js/sensors.js', 'js/db.js', 'js/analysis.js', 'js/charts.js', 'js/rideview.js', 'js/share.js', 'js/sim.js',
@@ -7,7 +7,7 @@ const APP = [
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 const TILES = 'lean-tiles';
-const MAX_TILES = 4000;
+const MAX_TILES = 1500;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(APP)).then(() => self.skipWaiting()));
@@ -18,7 +18,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (url.hostname.endsWith('basemaps.cartocdn.com')) {
+  if (url.hostname === 'tile.openstreetmap.org') {
     e.respondWith(caches.open(TILES).then(async (c) => {
       const hit = await c.match(e.request);
       if (hit) return hit;
