@@ -1,4 +1,4 @@
-import { LeanEstimator, calibrateUpright, calibrateRock, v3, DEG } from './fusion.js';
+import { LeanEstimator, RockTracker, calibrateUpright, calibrateRock, v3, DEG } from './fusion.js';
 import { SensorHub, Awake } from './sensors.js';
 import { db } from './db.js';
 import { summarize, stepDistance, leanColor, fmt } from './analysis.js';
@@ -7,7 +7,7 @@ import { openRide } from './rideview.js';
 import { ROAD_395 } from './road395.js';
 import { makeMap, addGradientRoute, setGradientRoute, lineFractions, styleUrl, setMapStyle } from './map.js';
 
-const VERSION = '0.8.0';
+const VERSION = '0.8.1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -490,21 +490,15 @@ function step2(err = '') {
       <div class="seen"><span id="kl">Left</span><span id="kr">Right</span></div></div>
       <div class="wa"><div class="tilt"><i id="kt"></i><span style="left:0">left</span><span style="right:0">right</span></div>
       <button id="k2d" class="big">Done</button></div>`);
-    let ph = 0; // 0 wait, 1 leaning left, 2 back up, 3 leaning right, 4 back up
+    const trk = new RockTracker(cal);
     calSink = (a, g, t) => {
       samples.push({ t, acc: a, gyro: g });
-      const u = v3.mul(v3.norm(a), cal.s);
-      const ang = Math.asin(Math.min(1, v3.len(v3.cross(cal.up, u)))) * DEG;
-      if (ph === 0 && ang > 4) ph = 1;
-      else if (ph === 1 && ang < 1.5) ph = 2;
-      else if (ph === 2 && ang > 4) ph = 3;
-      else if (ph === 3 && ang < 1.5) ph = 4;
+      const r = trk.push(a, g, t);
       const kt = $('kt'); if (!kt) return;
-      const side = ph >= 2 ? 1 : -1; // after coming back from the left lean, any tilt is the right lean
-      kt.style.left = (50 + Math.max(-45, Math.min(45, side * ang * 4))) + '%';
-      $('kl').className = ph >= 1 ? 'y' : ''; $('kr').className = ph >= 3 ? 'y' : '';
-      if (ph === 4) setTimeout(finish, 300);
-      if (performance.now() - t0 > 15000) finish();
+      kt.style.left = (50 + Math.max(-46, Math.min(46, r.signed * 3))) + '%';
+      $('kl').className = r.phase >= 2 ? 'y' : ''; $('kr').className = r.phase >= 3 ? 'y' : '';
+      if (r.done) finish();
+      if (performance.now() - t0 > 20000) finish();
     };
     let fin = false;
     const finish = () => {

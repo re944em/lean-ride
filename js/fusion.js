@@ -113,26 +113,49 @@ export function calibrateRock(cal, samples) {
   // smooth the accelerometer hard (two passes of a ~0.4 s average): rocking the
   // bike is slow, engine and road vibration are fast
   const sm = smoothVecs(smoothVecs(samples.map((x) => x.acc), 12), 12).map((a) => v3.mul(v3.norm(a), cal.s));
-  const crosses = [];
-  let firstIdx = -1;
-  for (let i = 0; i < sm.length; i++) {
-    const c = v3.cross(u0, sm[i]);
-    if (v3.len(c) > Math.sin(2.5 * RAD)) crosses.push(c);
-    if (firstIdx < 0 && v3.len(c) > Math.sin(3 * RAD)) firstIdx = i;
-  }
-  if (crosses.length < 10 || firstIdx < 0) return { error: 'The bike did not lean enough. Lean it about 5 to 10 degrees each way.' };
+  const cs = sm.map((u) => v3.cross(u0, u));
+  const mags = cs.map((c) => v3.len(c));
+  const maxMag = Math.max(...mags);
+  if (maxMag < Math.sin(3 * RAD)) return { error: 'The bike did not lean enough. Lean it about 5 to 10 degrees each way.' };
+  // Roll axis from the big tilts only, so a small nod or wobble can't skew it.
+  const crosses = cs.filter((c, i) => mags[i] > Math.max(Math.sin(2.5 * RAD), 0.4 * maxMag));
+  if (crosses.length < 10) return { error: 'The bike did not lean enough. Lean it about 5 to 10 degrees each way.' };
   let axis = principalAxis(crosses);
-  // Find the peak of the first excursion (the LEFT lean).
-  const sgn0 = Math.sign(v3.dot(v3.cross(u0, sm[firstIdx]), axis));
-  let peak = firstIdx, peakMag = 0;
-  for (let i = firstIdx; i < sm.length; i++) {
-    const d = v3.dot(v3.cross(u0, sm[i]), axis) * sgn0;
-    if (d > peakMag) { peakMag = d; peak = i; }
-    else if (d < 0) break; // crossed back through upright
+  // Left or right is decided by the first BIG lean along that axis (the rider
+  // leans left first). Small movements before it, like a nod, are ignored.
+  let proj = cs.map((c) => v3.dot(c, axis));
+  // A hand or a rider swaying the phone sideways looks to the accelerometer
+  // like a tilt. The gyro doesn't see sway, so blend it in: fit how the gyro's
+  // roll rate maps onto the tilt (sign and units unknown), then follow the gyro
+  // over short times and the accelerometer only over long ones.
+  if (samples.every((x) => x.gyro && x.gyro.every(Number.isFinite))) {
+    const ax = v3.norm(v3.perp(axis, u0));
+    const gs = smoothVecs(smoothVecs(samples.map((x) => v3.sub(x.gyro, cal.gyroBias)), 12), 12).map((g) => v3.dot(g, ax));
+    let sxy = 0, sxx = 0;
+    for (let i = 1; i < proj.length; i++) {
+      const dt = samples[i].t - samples[i - 1].t; if (!(dt > 0 && dt < 0.25)) continue;
+      const x = gs[i] * dt; sxy += x * (proj[i] - proj[i - 1]); sxx += x * x;
+    }
+    if (sxx > 0) {
+      const k = sxy / sxx, f = [proj[0]];
+      for (let i = 1; i < proj.length; i++) {
+        const dt = samples[i].t - samples[i - 1].t, ok = dt > 0 && dt < 0.25;
+        const v = f[i - 1] + (ok ? k * gs[i] * dt : 0);
+        f.push(v + (proj[i] - v) * Math.min(1, ok ? dt / 2 : 1));
+      }
+      proj = f;
+    }
   }
-  const cPeak = v3.cross(u0, sm[peak]);
-  // Leaning LEFT makes up x upNow point along +forward.
-  if (v3.dot(cPeak, axis) < 0) axis = v3.mul(axis, -1);
+  const big = Math.max(Math.sin(3 * RAD), 0.35 * Math.max(...proj.map(Math.abs)));
+  const firstIdx = proj.findIndex((d) => Math.abs(d) > big);
+  if (proj[firstIdx] < 0) { axis = v3.mul(axis, -1); proj = proj.map((d) => -d); }
+  // peak of that first (left) lean
+  let peak = firstIdx, peakMag = proj[firstIdx];
+  for (let i = firstIdx; i < proj.length && proj[i] > 0; i++) if (proj[i] > peakMag) { peakMag = proj[i]; peak = i; }
+  // It must also have leaned the other way (right) afterwards, or the recording
+  // is incomplete and left/right can't be trusted.
+  const rightMax = -Math.min(0, ...proj.slice(peak));
+  if (rightMax < Math.max(Math.sin(2.5 * RAD), 0.3 * peakMag)) return { error: 'Lean left first, then right, then back to upright, about 10 degrees each way.' };
   const fwd = v3.norm(v3.perp(axis, u0));
   const accAngle = Math.asin(Math.min(1, peakMag)) * DEG;
 
@@ -142,7 +165,16 @@ export function calibrateRock(cal, samples) {
     const dt = samples[i].t - samples[i - 1].t;
     gInt += v3.dot(v3.sub(samples[i].gyro, cal.gyroBias), fwd) * dt;
   }
-  const gyroSign = gInt < 0 ? 1 : -1;
+  // Sign check over the WHOLE recording: the gyro roll rate must move with the
+  // (smoothed) tilt angle's rate. Uses every sample, so one shaky moment can't flip it.
+  const tilt = sm.map((u) => Math.asin(Math.max(-1, Math.min(1, v3.dot(v3.cross(u0, u), axis)))));
+  let corr = 0;
+  for (let i = 1; i < sm.length; i++) {
+    const dt = samples[i].t - samples[i - 1].t; if (!(dt > 0)) continue;
+    corr += v3.dot(v3.sub(samples[i].gyro, cal.gyroBias), fwd) * (tilt[i] - tilt[i - 1]);
+  }
+  // leaning left raises tilt (up x upNow along +forward) while roll is negative
+  const gyroSign = corr !== 0 ? (corr > 0 ? -1 : 1) : (gInt < 0 ? 1 : -1);
   // Units: spec says deg/s; some browsers have reported rad/s.
   const ratio = accAngle / Math.max(1e-6, Math.abs(gInt));
   const gyroScale = ratio > 35 && ratio < 85 ? 1 : RAD; // only if clearly rad/s (57x)
@@ -152,6 +184,54 @@ export function calibrateRock(cal, samples) {
     quality: { ...cal.quality, rockAccDeg: accAngle, rockGyroDeg: gyroAngle, twistDeg: Math.acos(Math.max(-1, Math.min(1, v3.dot(fwd, guessForward(u0))))) * DEG },
     ts: Date.now(),
   };
+}
+
+// Live guide for the rock step: a smooth, SIGNED tilt for the on-screen slider
+// and the left -> right -> back progress. The side is fixed by the direction
+// of the first lean (which the rider is told is LEFT), so a slow return can
+// never flip the reading to the wrong side.
+export class RockTracker {
+  constructor(cal) { this.cal = cal; this.u = cal.up.slice(); this.aL1 = null; this.aL2 = null; this.wL1 = [0, 0, 0]; this.wL2 = [0, 0, 0]; this.score = 0; this.dir = null; this.peak = 0; this.phase = 0; this.t4 = null; this.lastT = null; this.signed = 0; }
+  // Gravity direction tracked with the gyro (smooth, instant) and pulled slowly
+  // to the low-passed accelerometer (no drift, no vibration). Gyro sign
+  // conventions differ between phones, so the sign is checked continuously
+  // against how the (smoothed) gravity direction actually moves.
+  push(acc, gyro, t) {
+    const aN = v3.norm(v3.mul(acc, this.cal.s));
+    const dt = this.lastT == null ? 0 : Math.max(0, Math.min(0.1, t - this.lastT)); this.lastT = t;
+    if (!this.aL1) { this.aL1 = this.cal.up.slice(); this.aL2 = this.cal.up.slice(); }
+    const kL = Math.min(1, dt / 0.15);
+    const lp = (y, x) => { y[0] += (x[0] - y[0]) * kL; y[1] += (x[1] - y[1]) * kL; y[2] += (x[2] - y[2]) * kL; };
+    const aPrev = this.aL2.slice();
+    lp(this.aL1, aN); lp(this.aL2, this.aL1);
+    const hasG = gyro && gyro.every(Number.isFinite);
+    if (hasG) {
+      const w = v3.mul(v3.sub(gyro, this.cal.gyroBias || [0, 0, 0]), this.cal.gyroScale || RAD);
+      lp(this.wL1, w); lp(this.wL2, this.wL1);
+      // with the right sign, gravity moves as du/dt = -w x u
+      this.score += v3.dot(v3.sub(this.aL2, aPrev), v3.mul(v3.cross(this.wL2, this.aL2), -dt));
+      const sg = this.score >= 0 ? 1 : -1;
+      const pred = v3.sub(this.u, v3.mul(v3.cross(w, this.u), sg * dt));
+      this.u = v3.norm(v3.add(pred, v3.mul(v3.sub(v3.norm(this.aL2), pred), Math.min(1, dt / 1.5))));
+    } else {
+      this.u = v3.norm(this.aL2);
+    }
+    const c = v3.cross(this.cal.up, this.u);
+    const ang = Math.asin(Math.min(1, v3.len(c))) * DEG;
+    // The first clear lean is LEFT. Its direction is taken at its deepest point,
+    // and a small movement that goes back before reaching 5 degrees (a nod, a
+    // wobble) is forgotten instead of being taken as the left lean.
+    if (this.phase <= 1 && ang > 4 && ang > this.peak) { this.peak = ang; this.dir = v3.norm(c); this.phase = 1; }
+    if (this.phase === 1 && ang < 2 && this.peak < 5) { this.phase = 0; this.dir = null; this.peak = 0; }
+    const signed = this.dir ? -Math.asin(Math.max(-1, Math.min(1, v3.dot(c, this.dir)))) * DEG : -ang;
+    this.signed = signed;
+    if (this.phase === 1 && this.peak >= 5 && signed > -0.4 * this.peak) this.phase = 2;
+    else if (this.phase === 2 && signed > 4) this.phase = 3;
+    else if (this.phase === 3 && signed < 1.5) { this.phase = 4; this.t4 = t; }
+    else if (this.phase === 4 && signed > 3) { this.phase = 3; this.t4 = null; }
+    const done = this.phase === 4 && t - this.t4 > 0.6;
+    return { signed, phase: this.phase, done };
+  }
 }
 
 // ---------------------------------------------------------------------------
