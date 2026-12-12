@@ -7,7 +7,7 @@ import { openRide } from './rideview.js';
 import { ROAD_395 } from './road395.js';
 import { makeMap, addGradientRoute, setGradientRoute, lineFractions, styleUrl, setMapStyle } from './map.js';
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -16,7 +16,8 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('lean.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('lean.' + k, JSON.stringify(v)); } catch {} },
 };
-const opts = Object.assign({ course: true, debug: false, awake: true, swap: false, mapstyle: 'positron' }, store.get('opts', {}));
+const opts = Object.assign({ course: true, debug: false, awake: true, swap: false, mapstyle: 'positron', smooth: 'normal' }, store.get('opts', {}));
+const SMOOTH_TAU = { low: 0.1, normal: 0.25, high: 0.5 };
 let cal = store.get('cal', null); // real calibration (never overwritten by the demo)
 
 export function toast(msg, ms = 2600) {
@@ -58,7 +59,7 @@ hub.onMotion = (acc, gyro, t) => {
   const lean = opts.swap ? -o.lean : o.lean;
   const dt = Math.min(0.2, Math.max(0, t - live.lastT)); live.lastT = t;
   live.lean = lean;
-  live.disp += (lean - live.disp) * Math.min(1, dt / 0.12); // display + max smoothing (vibration)
+  live.disp += (lean - live.disp) * Math.min(1, dt / (SMOOTH_TAU[opts.smooth] || 0.25)); // display + max smoothing (setting)
   if (rec) {
     const L = live.disp;
     if (L > rec.maxR) rec.maxR = L;
@@ -85,7 +86,7 @@ hub.onGps = (p) => {
   if (p.heading != null && (speed ?? 0) > 2.5) live.heading = p.heading;
   else if (lastFix && (speed ?? 0) > 2.5 && haversineFix(lastFix, p) > 4) live.heading = bearing(lastFix, p);
   live.speed = speed ?? 0;
-  if (est) est.setSpeed(live.speed, p.t, p.accuracy);
+  if (est) est.setSpeed(live.speed, p.t, p.accuracy, p.heading);
   if (rec) {
     const pt = [+(p.t - rec.t0).toFixed(2), +p.lat.toFixed(7), +p.lon.toFixed(7), +live.speed.toFixed(2), Math.round(p.accuracy), +live.disp.toFixed(1)];
     const prev = rec.track[rec.track.length - 1];
@@ -231,7 +232,7 @@ function loop() {
   if (demo) $('btn-enable').hidden = true;
   if (opts.debug && est) {
     const o = est.out;
-    $('debug').textContent = `lean   ${o.lean.toFixed(1)}\ngps×yaw ${o.kin.toFixed(1)}\ngravity ${o.acc.toFixed(1)}\nroll/s ${o.rollRate.toFixed(0)}  yaw/s ${o.yawRate.toFixed(0)}\nspeed  ${(live.speed * 3.6).toFixed(0)} km/h\nlong g ${o.alongG.toFixed(2)}  lat g ${o.latG.toFixed(2)}`;
+    $('debug').textContent = `lean   ${o.lean.toFixed(1)}\ngps×yaw ${o.kin.toFixed(1)}\ngravity ${o.acc.toFixed(1)}\ngyro fix r${(est.rollBias * 57.3).toFixed(1)} y${(est.yawBias * 57.3).toFixed(1)}°/s\nroll/s ${o.rollRate.toFixed(0)}  yaw/s ${o.yawRate.toFixed(0)}\nspeed  ${(live.speed * 3.6).toFixed(0)} km/h\nlong g ${o.alongG.toFixed(2)}  lat g ${o.latG.toFixed(2)}`;
   }
   $('debug').hidden = !opts.debug || !est;
   if (frame % 30 === 0 && $('v-settings').classList.contains('on')) renderLive();
@@ -323,7 +324,7 @@ function startDemo(fast) {
   demo = { phase: '', still: { acc: [], gyro: [] }, rock: [], fast };
   est = null; activeCal = null; trailClear(); lastFix = null;
   toast('Demo on road 395 by Ramat Raziel: calibrating first…', 5000);
-  hub.startDemo({ path: ROAD_395, speedup: fast ? 4 : 1 }, (ph) => {
+  hub.startDemo({ path: ROAD_395, vibAmp: 3, engine: true, speedup: fast ? 4 : 1 }, (ph) => {
     demo.phase = ph;
     if (ph === 'ride') {
       let c = calibrateUpright(demo.still.acc, demo.still.gyro);
@@ -404,6 +405,8 @@ for (const [id, key] of [['o-course', 'course'], ['o-debug', 'debug'], ['o-awake
   el.onchange = () => { opts[key] = el.checked; store.set('opts', opts); if (key === 'course' && lastFix) mapFollow(lastFix, true); };
 }
 $('o-mapstyle').value = opts.mapstyle;
+$('o-smooth').value = opts.smooth;
+$('o-smooth').onchange = (e) => { opts.smooth = e.target.value; store.set('opts', opts); };
 $('o-mapstyle').onchange = (e) => { opts.mapstyle = e.target.value; store.set('opts', opts); if (lmap) setMapStyle(lmap, opts.mapstyle); };
 $('btn-backup').onclick = async () => {
   const rides = await db.allRides();
@@ -450,7 +453,7 @@ $('btn-cal').onclick = async () => {
 function step1(err = '') {
   wiz(`<div class="wt"><div class="stepn">Step 1 of 2</div><h2>Hold the bike upright</h2>
     <p>Phone in its mount. Sit on the bike, feet down, and hold it straight up, not on the side stand.</p>
-    <p class="muted">Then tap the button and stay still for 2 seconds.</p></div>
+    <p class="muted">Then tap the button and stay still for 2 seconds. Engine off is best; idling is fine.</p></div>
     <div class="wa">${err ? `<p class="err">${esc(err)}</p>` : ''}
     <button id="k1" class="primary big">Zero lean now</button></div>`);
   $('k1').onclick = () => {
@@ -464,7 +467,7 @@ function step1(err = '') {
       clearInterval(tm); calSink = null;
       if (acc.length < 30) return step1('Not enough sensor data arrived. Is motion access allowed?');
       const c = calibrateUpright(acc, gyro);
-      if (c.quality.spread > 1.5) return step1('Too much movement. Hold the bike as still as you can and try again.');
+      if (c.quality.spread > 2) return step1('Too much movement. Hold the bike as still as you can and try again.');
       if (Math.abs(c.quality.gMag - 9.81) > 1) return step1('Readings look odd. Make sure the bike is not moving and try again.');
       // keep a learned forward direction if the mount has not moved much
       if (cal && cal.fwdSource !== 'guess' && v3.dot(cal.up, c.up) > Math.cos(4 / DEG)) { c.fwd = cal.fwd; c.fwdSource = cal.fwdSource; c.gyroSign = cal.gyroSign; c.gyroScale = cal.gyroScale; c.quality = { ...cal.quality, ...c.quality }; }

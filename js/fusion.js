@@ -33,6 +33,19 @@ const mean = (arr) => {
   return v3.mul(s, 1 / Math.max(1, arr.length));
 };
 
+// Centred moving average over +-w samples (beats engine / road vibration).
+function smoothVecs(arr, w) {
+  const out = new Array(arr.length);
+  const s = [0, 0, 0]; let lo = 0, hi = -1;
+  for (let i = 0; i < arr.length; i++) {
+    const a = Math.max(0, i - w), b = Math.min(arr.length - 1, i + w);
+    while (hi < b) { hi++; s[0] += arr[hi][0]; s[1] += arr[hi][1]; s[2] += arr[hi][2]; }
+    while (lo < a) { s[0] -= arr[lo][0]; s[1] -= arr[lo][1]; s[2] -= arr[lo][2]; lo++; }
+    out[i] = v3.mul(s, 1 / (hi - lo + 1));
+  }
+  return out;
+}
+
 // Principal direction of a set of vectors (axis of a line, sign arbitrary).
 function principalAxis(vecs) {
   const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -70,9 +83,10 @@ export function isIOS() {
 export function calibrateUpright(accSamples, gyroSamples) {
   const m = mean(accSamples);
   const mag = v3.len(m);
-  // Spread check: was the phone actually still?
+  // Spread check: was the bike actually held still? Measured on a 0.3 s
+  // average so engine vibration (fast, zero-mean) doesn't count as movement.
   let spread = 0;
-  for (const a of accSamples) spread = Math.max(spread, v3.len(v3.sub(a, m)));
+  for (const a of smoothVecs(accSamples, 9)) spread = Math.max(spread, v3.len(v3.sub(a, m)));
   const mh = v3.norm(m);
   // The rider must be able to read the screen, so true "up" has a positive
   // component on the screen's top edge (+y) and/or its face (+z).
@@ -96,18 +110,14 @@ export function calibrateUpright(accSamples, gyroSamples) {
 export function calibrateRock(cal, samples) {
   if (!samples.length) return { error: 'No motion data was recorded.' };
   const u0 = cal.up;
-  // smooth the accelerometer (moving average of ~0.15 s) to beat noise
-  const W = 5;
-  const sm = samples.map((_, i) => {
-    const a = [0, 0, 0]; let n = 0;
-    for (let k = Math.max(0, i - W); k <= Math.min(samples.length - 1, i + W); k++) { a[0] += samples[k].acc[0]; a[1] += samples[k].acc[1]; a[2] += samples[k].acc[2]; n++; }
-    return v3.mul(v3.norm(a), cal.s);
-  });
+  // smooth the accelerometer hard (two passes of a ~0.4 s average): rocking the
+  // bike is slow, engine and road vibration are fast
+  const sm = smoothVecs(smoothVecs(samples.map((x) => x.acc), 12), 12).map((a) => v3.mul(v3.norm(a), cal.s));
   const crosses = [];
   let firstIdx = -1;
   for (let i = 0; i < sm.length; i++) {
     const c = v3.cross(u0, sm[i]);
-    if (v3.len(c) > Math.sin(2 * RAD)) crosses.push(c);
+    if (v3.len(c) > Math.sin(2.5 * RAD)) crosses.push(c);
     if (firstIdx < 0 && v3.len(c) > Math.sin(3 * RAD)) firstIdx = i;
   }
   if (crosses.length < 10 || firstIdx < 0) return { error: 'The bike did not lean enough. Lean it about 5 to 10 degrees each way.' };
@@ -161,6 +171,8 @@ export class LeanEstimator {
     this.tauYaw = opts.tauYaw ?? 0.06;
     this.setCal(cal);
     this.phi = 0;
+    this.rollBias = 0; this.yawBias = 0; this.yawInt = 0; this.hdgPrev = null; this.hdgPrevT = -1e9;
+    this.aF1 = null; this.aF = null; this.wF1 = [0, 0, 0]; this.wF = [0, 0, 0];
     this.yawLP = 0; this.accLeanLP = 0; this.alongLP = 0; this.latLP = 0; this.kinLP = 0;
     this.v = 0; this.vT = -1e9; this.vPrev = 0; this.vPrevT = -1e9; this.dvdt = 0;
     this.lastT = null;
@@ -178,8 +190,20 @@ export class LeanEstimator {
   }
 
   // GPS speed in m/s, t in seconds
-  setSpeed(v, t, accuracy = 0) {
+  setSpeed(v, t, accuracy = 0, heading = null) {
     if (v == null || !(v >= 0)) return;
+    // Yaw-gyro offset from GPS: over each second the gyro's turn must match the
+    // change in GPS course. Strong vibration can shift a phone gyro's zero by a
+    // few deg/s, which would otherwise bias the lean in every corner.
+    const hOk = heading != null && Number.isFinite(heading) && heading >= 0 && accuracy <= 15 && v > 6;
+    if (hOk && this.hdgPrev != null && t - this.hdgPrevT > 0.5 && t - this.hdgPrevT < 2.5) {
+      const dtf = t - this.hdgPrevT;
+      let dH = heading - this.hdgPrev; dH = ((dH + 540) % 360) - 180; // clockwise, deg
+      const gpsYaw = -dH * RAD / dtf, gyroYaw = this.yawInt / dtf; // + = left
+      const e = gyroYaw - gpsYaw;
+      if (Math.abs(e) < 0.35) this.yawBias = clamp(this.yawBias + 0.06 * e, 0.12);
+    }
+    if (hOk) { this.hdgPrev = heading; this.hdgPrevT = t; this.yawInt = 0; } else { this.hdgPrev = null; }
     // A poor fix (indoors, under a roof) can report a made-up speed. Multiplied
     // by the phone's turning rate that would invent a big lean, so treat a
     // poor fix as "no speed" instead.
@@ -207,54 +231,76 @@ export class LeanEstimator {
 
     const w = v3.mul(v3.sub(gyro, c.gyroBias), c.gyroSign * c.gyroScale); // rad/s, device
     const a = v3.mul(acc, c.s); // specific force, W3C sign
+    // Vibration filters. The engine and the road shake the mount far faster
+    // than a bike can lean, so everything except the gyro integration (which
+    // averages vibration out by itself) uses low-passed signals:
+    //   accelerometer: two-pole ~1.6 Hz   gyro: two-pole ~4 Hz
+    if (!this.aF) { this.aF1 = a.slice(); this.aF = a.slice(); }
+    const lp = (y, x, tau) => { const k = Math.min(1, dt / tau); y[0] += (x[0] - y[0]) * k; y[1] += (x[1] - y[1]) * k; y[2] += (x[2] - y[2]) * k; };
+    lp(this.aF1, a, 0.1); lp(this.aF, this.aF1, 0.1);
+    lp(this.wF1, w, 0.04); lp(this.wF, this.wF1, 0.04);
+    const aF = this.aF, wF = this.wF;
 
-    // 1. predict
-    const p = v3.dot(w, this.fwd);
+    // 1. predict (minus the roll-gyro offset learned while riding)
+    const p = v3.dot(w, this.fwd) - this.rollBias;
     this.phi += p * dt;
 
     // 2. references
     const sp = Math.sin(this.phi), cp = Math.cos(this.phi);
     const uW = v3.add(v3.mul(this.left, sp), v3.mul(this.up, cp)); // world up in device frame
-    const yaw = v3.dot(w, uW); // + = turning left
-    this.yawLP += (yaw - this.yawLP) * Math.min(1, dt / this.tauYaw);
+    this.yawLP = v3.dot(wF, uW) - this.yawBias; // + = turning left
+    this.yawInt += (v3.dot(w, uW) - this.yawBias) * dt;
 
-    const accLean = this._accLean(a);
+    const accLean = this._accLean(aF);
     this.accLeanLP += (accLean - this.accLeanLP) * Math.min(1, dt / 0.15);
 
     // The gravity tilt is only trustworthy when the phone is not being swung:
     // a quick roll moves the phone sideways (it sits high above the roll axis),
     // and that sideways push looks like a big tilt the other way. So after any
     // fast rotation or jolt, wait until things have been calm for 0.4 s.
-    const jolt = v3.len(w) > 0.3 || Math.abs(v3.len(a) - G) > 0.6;
+    const jolt = v3.len(wF) > 0.3 || Math.abs(v3.len(aF) - G) > 0.6;
     this.calmSince = jolt ? t : (this.calmSince ?? t);
     const calm = t - this.calmSince > 0.4;
     const v = this.speedAt(t);
-    let ref, tau;
+    let tau, wgt;
     const kin = v == null ? 0 : clamp(Math.atan((v * -this.yawLP) / G), MAXLEAN);
     this.kinLP = kin;
+    // The gravity tilt comes through the vibration filters, so it lags. Compare it
+    // with the lean passed through the same filters, so the lag cancels out and a
+    // slow tilt isn't mistaken for an error.
+    if (this.pF1 == null) { this.pF1 = this.pF2 = this.pF3 = this.phi; }
+    const k1 = Math.min(1, dt / 0.1), k3 = Math.min(1, dt / 0.15);
+    this.pF1 += (this.phi - this.pF1) * k1; this.pF2 += (this.pF1 - this.pF2) * k1; this.pF3 += (this.pF2 - this.pF3) * k3;
+    const errAcc = clamp(this.accLeanLP, MAXLEAN) - this.pF3;
     if (v == null) {
       // No fresh GPS speed. iPhones often stop sending fixes while standing still,
       // so this is usually "parked". If the accelerometer reads plain gravity
       // (no cornering or braking force), trust its tilt quickly; otherwise
       // (e.g. GPS lost mid-corner in a tunnel) hold the gyro with a slow pull.
-      const quiet = calm && Math.abs(v3.len(a) - G) < 0.35;
-      ref = this.accLeanLP; tau = quiet ? 0.35 : 20;
+      const quiet = calm && Math.abs(v3.len(aF) - G) < 0.35;
+      wgt = 0; tau = quiet ? 0.35 : 20;
     } else {
-      const wgt = Math.min(1, Math.max(0, (v - 2) / 4)); // 0 below 2 m/s, 1 above 6 m/s
-      ref = wgt * kin + (1 - wgt) * this.accLeanLP;
+      wgt = Math.min(1, Math.max(0, (v - 2) / 4)); // 0 below 2 m/s, 1 above 6 m/s
       tau = wgt * this.tauSpeed + (1 - wgt) * (calm ? this.tauStill : 20);
     }
-    this.phi += (clamp(ref, MAXLEAN) - this.phi) * Math.min(1, dt / tau);
+    const err = wgt * (kin - this.phi) + (1 - wgt) * errAcc;
+    const dphi = err * Math.min(1, dt / tau);
+    this.phi += dphi; this.pF1 += dphi; this.pF2 += dphi; this.pF3 += dphi; // keep the filtered copy in step
+    // integral part: a lasting pull in one direction means the roll gyro reads
+    // off zero; learn that offset slowly (critically damped with tau)
+    if (v != null && v > 6) this.rollBias = clamp(this.rollBias - err * dt / (4 * tau * tau), 0.1);
     this.phi = clamp(this.phi, MAXLEAN); // no motorcycle leans past this; stops runaway numbers
 
     // 3. gyro bias tracking while truly still
     // Only when the phone has been completely still for 2 s, so a slow tilt is
     // never mistaken for sensor drift.
-    const still = (v == null || v < 0.3) && Math.abs(v3.len(a) - G) < 0.3 && v3.len(w) < 0.02;
+    const still = (v == null || v < 0.3) && Math.abs(v3.len(aF) - G) < 0.3 && v3.len(wF) < 0.05;
     this.stillSince = still ? (this.stillSince ?? t) : null;
     if (still && t - this.stillSince > 2) {
-      const k = Math.min(1, dt / 20);
+      const k = Math.min(1, dt / 15);
       c.gyroBias = v3.add(c.gyroBias, v3.mul(v3.sub(gyro, c.gyroBias), k));
+      // the full bias vector now covers what the ride-time offsets were tracking
+      this.rollBias *= 1 - k; this.yawBias *= 1 - k;
     }
 
     // 4. accelerations (g units). Remove gravity using the current lean.

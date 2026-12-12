@@ -1,5 +1,5 @@
 // Offline support: the app itself is cached on install; map tiles are cached as you see them.
-const VERSION = 'lean-v0.7.0';
+const VERSION = 'lean-v0.8.0';
 const APP = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/main.js', 'js/fusion.js', 'js/sensors.js', 'js/db.js', 'js/analysis.js', 'js/charts.js', 'js/rideview.js', 'js/share.js', 'js/sim.js', 'js/map.js', 'js/road395.js',

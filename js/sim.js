@@ -28,6 +28,27 @@ export function makeMount({ tiltBackDeg = 30, twistDeg = 12, rollDeg = 4 } = {})
   return [x, y, z];
 }
 
+// Engine + road vibration as a 60 Hz phone sees it: engine harmonics alias to
+// odd frequencies, plus broadband road buzz, plus a small gyro offset that
+// strong vibration causes in cheap MEMS gyros. amp 1 = mild, 4 = harsh mount.
+function vibModel(amp, seed) {
+  const r = rng(seed * 31 + 5);
+  const fr = [11.3, 23.7, 17.9, 5.3].map((f) => f * (0.9 + 0.2 * r()));
+  const ph = Array.from({ length: 12 }, () => r() * 6.283);
+  const rect = [r() - 0.5, r() - 0.5, r() - 0.5].map((x) => x * 1.2 * Math.max(0, amp - 1)); // deg/s
+  const vibAcc = (t, i, v) => {
+    const k = amp * (v > 0.5 ? 1 : 0.6); // idle a bit softer than riding
+    return k * (2.2 * Math.sin(2 * Math.PI * fr[0] * t + ph[i]) + 1.0 * Math.sin(2 * Math.PI * fr[1] * t + ph[i + 3]) + 0.8 * Math.sin(2 * Math.PI * fr[2] * t + ph[i + 6])) +
+      (v > 0.5 ? amp * 0.6 * gauss(r) : 0) + (v > 0.5 && amp > 1 ? 0.4 * amp * Math.sin(2 * Math.PI * fr[3] * t + ph[i + 9]) : 0);
+  };
+  const vibGyro = (t, i, v) => {
+    const k = amp * (v > 0.5 ? 1 : 0.6);
+    return k * (3 * Math.sin(2 * Math.PI * fr[0] * t + ph[i + 2]) + 1.5 * Math.sin(2 * Math.PI * fr[1] * t + ph[i + 4]) + 2 * Math.sin(2 * Math.PI * fr[2] * t + ph[i + 7])) +
+      (v > 0.5 ? amp * 0.8 * gauss(r) : 0) + rect[i];
+  };
+  return { vibAcc, vibGyro };
+}
+
 // Route: list of segments {len (m), R (m, + = left turn, 0 = straight), v (target m/s)}
 export const DEMO_ROUTE = [
   { len: 250, R: 0, v: 22 }, { len: 120, R: 60, v: 17 }, { len: 150, R: 0, v: 24 },
@@ -47,8 +68,12 @@ export function* simulate({
   start = { lat: 32.0853, lon: 34.7818 }, stillSec = 3, rockSec = 4, rock = true,
   gyroBias = [0.4, -0.3, 0.25], // deg/s
   path = null, // optional real road: [[lat, lon], ...]; overrides route and start
+  vibAmp = 1, // 1 = mild; 4 = engine running on a stiff handlebar mount
+  engine = false, // engine running (vibration) also while standing still
+  stopSec = 3,
 } = {}) {
-  if (path) { yield* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, stillSec, rockSec, rock, gyroBias }); return; }
+  if (path) { yield* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, stillSec, rockSec, rock, gyroBias, vibAmp, engine, stopSec }); return; }
+  const { vibAcc, vibGyro } = vibModel(vibAmp, seed);
   const r = rng(seed);
   const dt = 1 / hz;
   let t = 0, x = 0, y = 0, psi = Math.PI / 2, v = 0, phi = 0, phiPrev = 0;
@@ -72,11 +97,9 @@ export function* simulate({
       acc = acc.map((a) => a + gauss(r) * 0.08);
       gyro = gyro.map((g) => g + gauss(r) * 0.4 * (gScale === 1 ? RAD : 1));
     }
-    if (vib && v > 0.5) {
-      // engine vibration aliased into the 60 Hz stream
-      const f1 = 2 * Math.PI * 11.3 * t, f2 = 2 * Math.PI * 23.7 * t;
-      acc = acc.map((a, i) => a + 2.2 * Math.sin(f1 + i) + 1.0 * Math.sin(f2 + 2 * i));
-      gyro = gyro.map((g, i) => g + (3 * Math.sin(f1 + 3 * i) + 1.5 * Math.sin(f2 + i)) * (gScale === 1 ? RAD : 1));
+    if (vib && (v > 0.5 || engine)) {
+      acc = acc.map((a, i) => a + vibAcc(t, i, v));
+      gyro = gyro.map((g, i) => g + vibGyro(t, i, v) * (gScale === 1 ? RAD : 1));
     }
     return { acc, gyro };
   }
@@ -188,13 +211,14 @@ export function buildTrack(path, { vmax = 22, aLat = 4.6, aAcc = 2.2, aBrake = 3
   return { lat0, lon0, c0, x: sm.map((p) => p[0]), y: sm.map((p) => p[1]), psi, kappa: kS, v, length: n - 1 };
 }
 
-function* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, stillSec, rockSec, rock, gyroBias }) {
+function* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, stillSec, rockSec, rock, gyroBias, vibAmp = 1, engine = false, stopSec = 3 }) {
+  const { vibAcc, vibGyro } = vibModel(vibAmp, seed + 2);
   const tr = buildTrack(path);
   const at = (arr, s) => { const i = Math.max(0, Math.min(tr.length - 1, Math.floor(s))), f = Math.max(0, Math.min(1, s - i)); return arr[i] + (arr[Math.min(tr.length, i + 1)] - arr[i]) * f; };
   const R = 6371000;
   const ll = (s) => ({ lat: tr.lat0 + at(tr.y, s) / R / RAD, lon: tr.lon0 + at(tr.x, s) / (R * tr.c0) / RAD });
   // reuse the generic generator for the still and rock phases at the road start
-  const head = simulate({ hz, mount, accSign, gyroUnits, noise, vib, seed, route: [], start: ll(0), stillSec, rockSec, rock, gyroBias });
+  const head = simulate({ hz, mount, accSign, gyroUnits, noise, vib, seed, route: [], start: ll(0), stillSec, rockSec, rock, gyroBias, vibAmp, engine });
   let t = 0;
   for (const s of head) { if (s.phase === 'stop') break; t = s.t; yield s; }
   // ride along the road, reusing the same sensor model
@@ -208,10 +232,9 @@ function* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, 
     let acc = v3.mul(mv(mount, fb), accSign);
     let gyro = v3.add(v3.mul(mv(mount, wb), gScale), gyroBias.map((b) => b * (gScale === 1 ? RAD : 1)));
     if (noise) { acc = acc.map((a) => a + gauss(r) * 0.08); gyro = gyro.map((g) => g + gauss(r) * 0.4 * (gScale === 1 ? RAD : 1)); }
-    if (vib && v > 0.5) {
-      const f1 = 2 * Math.PI * 11.3 * t, f2 = 2 * Math.PI * 23.7 * t;
-      acc = acc.map((a, i) => a + 2.2 * Math.sin(f1 + i) + 1.0 * Math.sin(f2 + 2 * i));
-      gyro = gyro.map((g, i) => g + (3 * Math.sin(f1 + 3 * i) + 1.5 * Math.sin(f2 + i)) * (gScale === 1 ? RAD : 1));
+    if (vib && (v > 0.5 || engine)) {
+      acc = acc.map((a, i) => a + vibAcc(t, i, v));
+      gyro = gyro.map((g, i) => g + vibGyro(t, i, v) * (gScale === 1 ? RAD : 1));
     }
     return { acc, gyro };
   };
@@ -236,7 +259,7 @@ function* simulatePath({ hz, mount, accSign, gyroUnits, noise, vib, seed, path, 
   }
   v = 0;
   const end = ll(tr.length), t1 = t;
-  for (; t < t1 + 3; t += dt) {
+  for (; t < t1 + stopSec; t += dt) {
     const sn = sensors(0, 0, 0, 0);
     const out = { t, ...sn, phase: 'stop', truth: { lean: 0, v: 0 } };
     if (t >= nextGps) { out.gps = { ...end, speed: 0, heading: null, accuracy: 5 }; nextGps += 1; }
