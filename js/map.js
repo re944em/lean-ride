@@ -40,6 +40,35 @@ export function addRouteLayer(map, id, width = 5) {
   map.addLayer({ id, type: 'line', source: id, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': width } });
 }
 
+// One continuous line whose colour blends smoothly along its length.
+// coords: [[lon, lat], ...]; stops: [[fraction 0..1, colour], ...] (increasing).
+export function addGradientRoute(map, id, width = 5) {
+  map.addSource(id, { type: 'geojson', lineMetrics: true, data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } } });
+  map.addLayer({ id: id + '-casing', type: 'line', source: id, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#000', 'line-width': width + 3, 'line-opacity': 0.55 } });
+  map.addLayer({ id, type: 'line', source: id, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': width, 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, '#008c82', 1, '#008c82'] } });
+}
+export function setGradientRoute(map, id, coords, stops) {
+  const src = map.getSource(id); if (!src) return;
+  src.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords.length > 1 ? coords : [] } });
+  const e = ['interpolate', ['linear'], ['line-progress']];
+  let last = -1;
+  for (const [f, c] of stops) { if (f > last + 1e-6 && f <= 1) { e.push(f, c); last = f; } }
+  if (e.length < 7) { const c = stops.length ? stops[stops.length - 1][1] : '#008c82'; e.splice(3, e.length, 0, c, 1, c); }
+  else if (last < 1) e.push(1, e[e.length - 1]);
+  try { map.setPaintProperty(id, 'line-gradient', e); } catch {}
+}
+// cumulative fractions along a [[lon, lat], ...] line
+export function lineFractions(coords) {
+  const R = 6371000, r = Math.PI / 180; const d = [0];
+  for (let i = 1; i < coords.length; i++) {
+    const [lo1, la1] = coords[i - 1], [lo2, la2] = coords[i];
+    const x = (lo2 - lo1) * r * Math.cos((la1 + la2) / 2 * r), y = (la2 - la1) * r;
+    d.push(d[i - 1] + Math.hypot(x, y) * R);
+  }
+  const L = d[d.length - 1] || 1;
+  return { frac: d.map((v) => v / L), dist: d, total: L };
+}
+
 export function segFeature(a, b, color) {
   return { type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: [a, b] } };
 }

@@ -5,9 +5,9 @@ import { summarize, stepDistance, leanColor, fmt } from './analysis.js';
 import { routeSVG } from './charts.js';
 import { openRide } from './rideview.js';
 import { ROAD_395 } from './road395.js';
-import { makeMap, addRouteLayer, segFeature, styleUrl, setMapStyle } from './map.js';
+import { makeMap, addGradientRoute, setGradientRoute, lineFractions, styleUrl, setMapStyle } from './map.js';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -127,7 +127,7 @@ function initMap() {
   const last = store.get('lastPos', [32.0853, 34.7818]);
   lmap = makeMap('livemap', { center: [last[1], last[0]], zoom: mapZoom, pitch: opts.course ? 40 : 0, interactive: false, attributionControl: false }, opts.mapstyle);
   // (re)add the ride trail whenever a map style finishes loading
-  lmap.on('style.load', () => { if (!lmap.getSource('trail')) addRouteLayer(lmap, 'trail', 6); trailDirty = true; });
+  lmap.on('style.load', () => { if (!lmap.getSource('trail')) addGradientRoute(lmap, 'trail', 6); trailDirty = true; });
   new ResizeObserver(() => { lmap.resize(); if (lastFix) mapFollow(lastFix, true); }).observe($('mapwrap'));
   const zoom = (d) => { mapZoom = Math.max(11, Math.min(19, mapZoom + d)); store.set('zoom', mapZoom); if (lastFix) mapFollow(lastFix, true); else lmap.zoomTo(mapZoom); };
   $('z-in').onclick = () => zoom(1);
@@ -136,7 +136,8 @@ function initMap() {
   setInterval(() => {
     if (!trailDirty || !lmap.getSource('trail')) return;
     trailDirty = false;
-    lmap.getSource('trail').setData({ type: 'FeatureCollection', features: trail });
+    const { frac } = lineFractions(trail.map((q) => q[0]));
+    setGradientRoute(lmap, 'trail', trail.map((q) => q[0]), trail.map((q, i) => [frac[i], leanColor(q[1])]));
   }, 1000);
 }
 let savePosT = 0;
@@ -153,9 +154,11 @@ function mapFollow(p, instant = false) {
   });
   if (!demo && performance.now() - savePosT > 30000) { savePosT = performance.now(); store.set('lastPos', [p.lat, p.lon]); }
 }
+// live trail: the last ~10 minutes, drawn as one line with a smooth colour blend
 function trailAdd(p, lean) {
-  if (trailPrev) { trail.push(segFeature([trailPrev.lon, trailPrev.lat], [p.lon, p.lat], leanColor(lean))); trailDirty = true; }
-  trailPrev = p;
+  trail.push([[p.lon, p.lat], lean]);
+  if (trail.length > 600) trail.splice(0, trail.length - 600);
+  trailDirty = true; trailPrev = p;
 }
 function trailClear() { trail = []; trailPrev = null; trailDirty = true; }
 
@@ -247,9 +250,15 @@ async function startRide(isDemo = false) {
   trailClear();
   $('btn-start').hidden = true; $('btn-stop').hidden = false;
   if (opts.awake) awake.on();
-  db.persist();
-  rec.saver = setInterval(() => rec && db.saveLive(stripRec(rec)).catch(() => {}), 20000);
+  if (!isDemo) {
+    db.persist();
+    // autosave the ride in progress, so closing the app or a crash loses at most a few seconds
+    rec.saver = setInterval(saveLiveNow, 10000);
+  }
 }
+function saveLiveNow() { if (rec && !rec.demo) db.saveLive(stripRec(rec)).catch(() => {}); }
+addEventListener('pagehide', saveLiveNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveLiveNow(); });
 function stripRec(r) {
   const { saver, lastS, t0, ...x } = r;
   const lastT = r.samples.length ? r.samples[r.samples.length - 1][0] : 0;
@@ -263,6 +272,7 @@ async function stopRide() {
   $('btn-start').hidden = false; $('btn-stop').hidden = true;
   awake.off();
   resetStats();
+  if (r.demo) return; // demo rides are never saved
   const ride = { ...stripRec(r) };
   if (ride.samples.length < 20) { toast('Ride too short, not saved'); db.clearLive(); return; }
   const sum = summarize(ride);
@@ -323,7 +333,7 @@ function startDemo(fast) {
       startRide(true);
       toast(`Demo calibrated: mount twist ${c.quality.twistDeg?.toFixed(0) ?? '?'}°. Riding…`);
     }
-    if (ph === 'end') { stopRide().then(() => { stopDemoIfAny(); toast('Demo ride saved. Open the Rides tab.'); }); }
+    if (ph === 'end') { stopRide().then(() => { stopDemoIfAny(); toast('Demo finished. Demo rides are not saved.'); }); }
   });
 }
 function demoMotion(acc, gyro, t) {
@@ -352,7 +362,7 @@ async function renderRides() {
   const tot = real.reduce((a, s) => a + s.distance, 0);
   const best = real.reduce((a, s) => Math.max(a, s.maxLeanL, s.maxLeanR), 0);
   $('totals').textContent = real.length ? `${real.length} ride${real.length === 1 ? '' : 's'} · ${fmt.km(tot)} km · best lean ${Math.round(best)}°` : list.length ? 'Only demo rides so far' : '';
-  if (!list.length) { $('ride-list').innerHTML = '<div class="empty">No rides yet.<br>Tap the red record button on the Ride screen, or run a demo ride from Settings.</div>'; return; }
+  if (!list.length) { $('ride-list').innerHTML = '<div class="empty">No rides yet.<br>Tap the red record button on the Ride screen to record one.</div>'; return; }
   $('ride-list').innerHTML = list.map((s) => `
     <button class="ride" data-id="${esc(s.id)}">
       <div class="th">${routeSVG(s.thumb, 104, 80, 3)}</div>
@@ -515,7 +525,7 @@ function saveCal(c) { cal = c; store.set('cal', c); makeEstimator(c); }
 async function recoverLive() {
   try {
     const r = await db.getLive();
-    if (r && r.samples && r.samples.length > 20) {
+    if (r && !r.demo && r.samples && r.samples.length > 20) {
       r.name = 'Recovered ride';
       await db.saveRide(r, summarize(r));
       toast('An unfinished ride was recovered and saved', 4000);
@@ -547,6 +557,12 @@ function boot() {
   try { initMap(); } catch (e) { console.warn('map failed', e); }
   loop();
   recoverLive();
+  (async () => {
+    await db.persist();
+    if (await db.persisted()) $('store-status').textContent = 'Storage is marked permanent, so iOS will not clear it to free up space.';
+    // demo rides are no longer kept; remove ones saved by earlier versions
+    try { for (const s of await db.listSummaries()) if (s.demo) await db.deleteRide(s.id); } catch {}
+  })();
   // Android/desktop: sensors can start without a tap. iOS: show a button.
   if (SensorHub.needsPermission()) $('btn-enable').hidden = false;
   else startSensors(false);

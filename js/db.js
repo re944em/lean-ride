@@ -32,11 +32,22 @@ function tx(store, mode, fn) {
   }));
 }
 
+// ride + summary written in ONE transaction, so a ride is either fully saved or not at all;
+// 'strict' durability asks the browser to flush to disk before reporting success.
+function saveBoth(ride, summary) {
+  return open().then((db) => new Promise((res, rej) => {
+    let t;
+    try { t = db.transaction(['rides', 'summaries'], 'readwrite', { durability: 'strict' }); } catch { t = db.transaction(['rides', 'summaries'], 'readwrite'); }
+    t.objectStore('rides').put(ride);
+    t.objectStore('summaries').put(summary);
+    t.oncomplete = () => res();
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  }));
+}
+
 export const db = {
-  async saveRide(ride, summary) {
-    await tx('rides', 'readwrite', (s) => s.put(ride));
-    await tx('summaries', 'readwrite', (s) => s.put(summary));
-  },
+  saveRide: saveBoth,
   listSummaries: () => tx('summaries', 'readonly', (s) => s.getAll()).then((a) => (a || []).sort((x, y) => y.start - x.start)),
   getRide: (id) => tx('rides', 'readonly', (s) => s.get(id)),
   getSummary: (id) => tx('summaries', 'readonly', (s) => s.get(id)),
@@ -49,4 +60,5 @@ export const db = {
   clearLive: () => tx('live', 'readwrite', (s) => s.delete('current')),
   async allRides() { return tx('rides', 'readonly', (s) => s.getAll()); },
   async persist() { try { return await navigator.storage?.persist?.(); } catch { return false; } },
+  async persisted() { try { return await navigator.storage?.persisted?.(); } catch { return null; } },
 };

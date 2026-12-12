@@ -3,7 +3,7 @@ import { db } from './db.js';
 import { summarize, findCorners, leanColor, fmt, interpTrack, sampleAt, toGPX, toCSV, LAT, LON } from './analysis.js';
 import { leanTimeline, leanVsSpeed, gForce } from './charts.js';
 import { shareCard } from './share.js';
-import { makeMap, whenReady, addRouteLayer, segFeature } from './map.js';
+import { makeMap, whenReady, addGradientRoute, setGradientRoute, lineFractions } from './map.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,10 +78,25 @@ export async function openRide(id, { onChange, toast }) {
   map.touchZoomRotate.disableRotation();
   const m = map;
   whenReady(m, () => {
-    addRouteLayer(m, 'route', 5);
-    const feats = [];
-    for (let i = 1; i < tr.length; i++) feats.push(segFeature([tr[i - 1][LON], tr[i - 1][LAT]], [tr[i][LON], tr[i][LAT]], leanColor(tr[i][5])));
-    m.getSource('route').setData({ type: 'FeatureCollection', features: feats });
+    addGradientRoute(m, 'route', 5);
+    // colour stops every few metres from the 10 Hz lean samples, so the colour
+    // flows smoothly along the road instead of changing once per GPS point
+    const coords = tr.map((p) => [p[LON], p[LAT]]);
+    const { frac, dist, total } = lineFractions(coords);
+    const stops = [];
+    if (tr.length > 1) {
+      const step = Math.max(5, total / 900);
+      let j = 0;
+      for (let d = 0; d <= total; d += step) {
+        while (j < dist.length - 2 && dist[j + 1] < d) j++;
+        const seg = dist[j + 1] - dist[j];
+        const k = seg > 0 ? (d - dist[j]) / seg : 0;
+        const t = tr[j][0] + (tr[j + 1][0] - tr[j][0]) * k;
+        const s = sampleAt(ride.samples, t);
+        stops.push([d / total, leanColor(s ? s[1] : tr[j][5])]);
+      }
+    }
+    setGradientRoute(m, 'route', coords, stops);
   });
   if (tr.length > 1) {
     const b = new maplibregl.LngLatBounds();
